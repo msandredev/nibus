@@ -2,6 +2,7 @@ package br.dev.nibus.data
 
 import java.text.SimpleDateFormat
 import java.time.Instant
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -31,6 +32,12 @@ object TimeUtils {
         val fmt = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
         fmt.timeZone = zone
         return fmt.format(Date(realMillis))
+    }
+
+    fun hourOfDay(realMillis: Long): Int {
+        val calendar = Calendar.getInstance(zone)
+        calendar.timeInMillis = realMillis
+        return calendar.get(Calendar.HOUR_OF_DAY)
     }
 
     fun parseIsoApi(value: String): Long? = try {

@@ -1,6 +1,6 @@
 # Nibus
 
-**Seu ônibus, ao vivo.** App Android de transporte público em tempo real, feito para dizer **que horas você precisa sair de casa** — não só quando o ônibus passa.
+**Seu ônibus, ao vivo.** App Android de transporte público em tempo real, feito para dizer **que horas você precisa sair de casa** — e **qual ônibus pega perto de você** para chegar ao seu destino.
 
 Começou em **São José dos Pinhais (PR)** e foi estruturado para crescer para Curitiba e outras cidades.
 
@@ -10,17 +10,25 @@ Começou em **São José dos Pinhais (PR)** e foi estruturado para crescer para 
 
 ## Screenshots
 
-| Início | Mapa ao vivo | Ajustes |
-| --- | --- | --- |
-| ![Início](docs/screenshots/home.png) | ![Mapa](docs/screenshots/map.png) | ![Ajustes](docs/screenshots/settings.png) |
+| Início | Para onde? |
+| --- | --- |
+| ![Início](docs/screenshots/home.png) | ![Para onde](docs/screenshots/plan.png) |
+
+| Mapa ao vivo | Ajustes |
+| --- | --- |
+| ![Mapa](docs/screenshots/map.png) | ![Ajustes](docs/screenshots/settings.png) |
 
 ## Funcionalidades
 
 - **Próximo ônibus que dá tempo de pegar**, com contagem regressiva.
 - Se o próximo já não for possível, o app avisa e mostra o seguinte.
 - **Hora de sair** calculada com caminhada até o ponto + folga de segurança.
+- **“Para onde?”**: informe o destino e veja as linhas que passam perto de você e vão até lá.
+- **Localização em tempo real**: recalcula a caminhada enquanto você se move e ordena as paradas mais próximas.
 - **Mapa ao vivo** com veículos, traçado da linha, paradas e sua localização.
-- **Alarme local** para avisar na hora de sair, mesmo com o app fechado.
+- **Widget na tela inicial** com o próximo ônibus e a hora de sair.
+- **Avisos automáticos** na hora de sair para o próximo ônibus que você consegue pegar.
+- **Alarme local** pontual, mesmo com o app fechado.
 - **Várias linhas favoritas**, busca por número/nome da linha e por rua/parada.
 - **Sem conta, sem anúncios e sem servidor próprio**: o app fala direto com a fonte pública de dados.
 
@@ -45,10 +53,20 @@ Requisitos: Android 8.0 (API 26) ou superior.
 
 ## Como usar
 
-1. Toque em **“Escolher linha e parada”**.
-2. Selecione a linha → o sentido → a parada.
-3. Em **Ajustes**, informe quanto tempo você leva a pé e a folga de segurança.
-4. Toque em **“avisar”** para receber a notificação na hora de sair.
+1. Toque em **“Escolher linha e parada”** para configurar seu trajeto fixo, ou use a aba **Destino** para descobrir uma linha.
+2. Em **Ajustes**, permita a localização e informe sua folga de segurança.
+3. Ative os **avisos automáticos** ou toque em **“avisar”** para um alarme pontual.
+4. Adicione o **widget** pela tela inicial (Ajustes → Widget).
+
+### “Para onde?”
+
+Digite o nome de um terminal, rua ou bairro. O Nibus monta um índice local das paradas de todas as linhas na primeira vez (fica salvo no aparelho) e cruza:
+
+- paradas num raio de até 2 km da sua localização;
+- linhas que passam nessa parada **antes** do destino no mesmo sentido;
+- previsão de chegada no ponto e tempo aproximado de viagem.
+
+O resultado mostra as linhas diretas ordenadas pelo horário de saída. Ainda não há suporte a baldeação.
 
 ## Como compilar
 
@@ -90,13 +108,16 @@ O mapa usa o basemap escuro **Esri Dark Gray Canvas** (com atribuição) e não 
 
 ```
 app/src/main/java/br/dev/nibus/
-├── data/          # API, envelope AES, modelos, DNS resiliente e persistência
-├── notify/        # canal de notificação e alarme de saída
+├── data/          # API, envelope AES, modelos, índice de paradas e persistência
+├── notify/        # notificações, alarme manual, avisos automáticos e boot
 ├── ui/            # telas Compose, tema e mapa osmdroid
-├── util/          # localização e cálculo de caminhada
+├── util/          # localização em tempo real e cálculo de caminhada
+├── widget/        # widget da tela inicial
+├── work/          # atualização periódica e agendamento em background
 ├── App.kt         # navegação
 ├── MainActivity.kt
-└── MainViewModel.kt
+├── MainViewModel.kt
+└── PlanViewModel.kt
 ```
 
 ## Limitações conhecidas
@@ -104,10 +125,12 @@ app/src/main/java/br/dev/nibus/
 - As previsões dependem da disponibilidade do serviço Bus2/Mobilibus.
 - O alarme é agendado com a previsão do momento; se o ônibus atrasar, reabra o app para recalcular.
 - Em Android 12+, o alarme exato pode cair para um alarme inexato se a permissão não estiver disponível.
-- O app é focado no passageiro: não é um planejador de rotas completo.
+- O Android pode atrasar avisos em segundo plano (principalmente em fabricantes com economia de bateria agressiva).
+- A busca de destino cobre apenas linhas diretas, sem baldeação.
+- O índice de paradas é montado na primeira execução e fica salvo por até 30 dias.
 
 ## Licença
 
 © 2026 André Meira. Todos os direitos reservados. O repositório é público para consulta e download do app. Entre em contato antes de reutilizar o código ou publicar versões derivadas.
 
-Fontes e bibliotecas de terceiros mantêm suas próprias licenças: Bebas Neue (OFL), osmdroid (Apache 2.0), OkHttp (Apache 2.0), Esri/OpenStreetMap (termos dos provedores).
+Fontes e bibliotecas de terceiros mantêm suas próprias licenças: Bebas Neue (OFL), osmdroid (Apache 2.0), OkHttp (Apache 2.0), WorkManager (Apache 2.0), Esri/OpenStreetMap (termos dos provedores).

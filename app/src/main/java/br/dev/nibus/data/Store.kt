@@ -27,7 +27,8 @@ class Store(context: Context) {
                             stopStreet = o.safeString("stopStreet"),
                             stopLat = o.safeDouble("stopLat") ?: 0.0,
                             stopLon = o.safeDouble("stopLon") ?: 0.0,
-                            walkMin = o.safeInt("walkMin", 6)
+                            walkMin = o.safeInt("walkMin", 6),
+                            destinationName = o.safeString("destinationName")
                         )
                     )
                 }
@@ -54,6 +55,7 @@ class Store(context: Context) {
                     .put("stopLat", f.stopLat)
                     .put("stopLon", f.stopLon)
                     .put("walkMin", f.walkMin)
+                    .put("destinationName", f.destinationName)
             )
         }
         prefs.edit().putString(KEY_FAVORITES, arr.toString()).apply()
@@ -75,11 +77,38 @@ class Store(context: Context) {
         get() = prefs.getInt(KEY_REFRESH, 15)
         set(value) = prefs.edit().putInt(KEY_REFRESH, value.coerceIn(10, 60)).apply()
 
+    var useLocation: Boolean
+        get() = prefs.getBoolean(KEY_USE_LOCATION, true)
+        set(value) = prefs.edit().putBoolean(KEY_USE_LOCATION, value).apply()
+
+    var autoAlerts: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_ALERTS, false)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_ALERTS, value).apply()
+
+    var lastAutoAlertAt: Long
+        get() = prefs.getLong(KEY_LAST_AUTO_ALERT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_AUTO_ALERT, value).apply()
+
+    fun widgetSnapshot(): String? = prefs.getString(KEY_WIDGET, null)
+
+    fun saveWidgetSnapshot(json: String?) {
+        prefs.edit().putString(KEY_WIDGET, json).apply()
+    }
+
+    fun activeFavorite(): Favorite? {
+        val list = favorites()
+        return list.firstOrNull { it.id == activeId } ?: list.firstOrNull()
+    }
+
     private companion object {
         const val KEY_FAVORITES = "favorites"
         const val KEY_ACTIVE = "active"
         const val KEY_WALK = "walk"
         const val KEY_BUFFER = "buffer"
         const val KEY_REFRESH = "refresh"
+        const val KEY_USE_LOCATION = "use_location"
+        const val KEY_AUTO_ALERTS = "auto_alerts"
+        const val KEY_LAST_AUTO_ALERT = "last_auto_alert"
+        const val KEY_WIDGET = "widget_snapshot"
     }
 }

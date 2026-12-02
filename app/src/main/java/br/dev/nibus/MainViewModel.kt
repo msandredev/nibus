@@ -1,19 +1,26 @@
 package br.dev.nibus
 
 import android.app.Application
+import android.location.Location
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import br.dev.nibus.data.BusRoute
 import br.dev.nibus.data.Departure
 import br.dev.nibus.data.Favorite
 import br.dev.nibus.data.MobilibusApi
+import br.dev.nibus.data.NextBus
+import br.dev.nibus.data.PlanOption
 import br.dev.nibus.data.RouteDirection
 import br.dev.nibus.data.Stop
 import br.dev.nibus.data.Store
 import br.dev.nibus.data.TimeUtils
 import br.dev.nibus.data.Vehicle
+import br.dev.nibus.notify.AutoAlertScheduler
 import br.dev.nibus.notify.LeaveAlarm
+import br.dev.nibus.util.LocationTracker
 import br.dev.nibus.util.LocationUtils
+import br.dev.nibus.widget.WidgetUpdater
+import br.dev.nibus.work.TransitScheduler
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -39,6 +46,9 @@ data class UiState(
     val userLat: Double? = null,
     val userLon: Double? = null,
     val distanceToStop: Float? = null,
+    val locationUpdatedAt: Long? = null,
+    val useLocation: Boolean = true,
+    val autoAlerts: Boolean = false,
     val lastUpdated: Long? = null,
     val setupRoute: BusRoute? = null,
     val setupDirections: List<RouteDirection> = emptyList(),
@@ -53,11 +63,7 @@ data class UiState(
      * departure time minus walking time and safety buffer must be in the future.
      */
     val next: Departure?
-        get() {
-            val leaveWindow = (walkMin + bufferMin) * 60_000L
-            return departures.firstOrNull { it.time - leaveWindow > now + 10_000L }
-                ?: nextArrival
-        }
+        get() = NextBus.featured(departures, walkMin, bufferMin, now)
 
     val missedNext: Boolean
         get() {
@@ -86,12 +92,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     @Volatile
     private var foreground = true
+    private var locationTracker: LocationTracker? = null
 
     private val _state = kotlinx.coroutines.flow.MutableStateFlow(
         UiState(
             walkMin = store.walkMin,
             bufferMin = store.bufferMin,
-            refreshSec = store.refreshSec
+            refreshSec = store.refreshSec,
+            useLocation = store.useLocation,
+            autoAlerts = store.autoAlerts
         )
     )
     val state: kotlinx.coroutines.flow.StateFlow<UiState> = _state
@@ -130,9 +139,112 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setForeground(value: Boolean) {
         foreground = value
         if (value) {
+            startLocationTracking()
             lastAttempt = 0L
             _state.value = _state.value.copy(now = System.currentTimeMillis())
             refresh()
+        } else {
+            stopLocationTracking()
+        }
+    }
+
+    fun startLocationTracking() {
+        if (!LocationUtils.hasPermission(getApplication())) return
+        if (locationTracker == null) {
+            locationTracker = LocationTracker(getApplication()) { location ->
+                applyLocation(location)
+            }
+        }
+        locationTracker?.start()
+    }
+
+    fun stopLocationTracking() {
+        locationTracker?.stop()
+    }
+
+    fun onLocationPermissionGranted() {
+        startLocationTracking()
+        LocationUtils.lastKnown(getApplication())?.let { applyLocation(it) }
+    }
+
+    private fun applyLocation(location: Location) {
+        val s = _state.value
+        val favorite = s.active
+        val distance = favorite?.let {
+            LocationUtils.distanceMeters(
+                location.latitude,
+                location.longitude,
+                it.stopLat,
+                it.stopLon
+            )
+        }
+        var walk = s.walkMin
+        if (s.useLocation && favorite != null) {
+            walk = LocationUtils.walkingMinutes(
+                location.latitude,
+                location.longitude,
+                favorite.stopLat,
+                favorite.stopLon
+            )
+        }
+        val updatedFavorite = if (s.useLocation && favorite != null && walk != favorite.walkMin) {
+            favorite.copy(walkMin = walk)
+        } else {
+            favorite
+        }
+        val favorites = if (updatedFavorite != null && updatedFavorite != favorite) {
+            s.favorites.map { if (it.id == updatedFavorite.id) updatedFavorite else it }
+        } else {
+            s.favorites
+        }
+        if (favorites != s.favorites) {
+            store.saveFavorites(favorites)
+        }
+        _state.value = s.copy(
+            userLat = location.latitude,
+            userLon = location.longitude,
+            distanceToStop = distance,
+            locationUpdatedAt = System.currentTimeMillis(),
+            walkMin = if (s.useLocation) walk else s.walkMin,
+            active = updatedFavorite,
+            favorites = favorites
+        )
+    }
+
+    fun setUseLocation(enabled: Boolean) {
+        store.useLocation = enabled
+        _state.value = _state.value.copy(useLocation = enabled)
+        if (enabled) {
+            startLocationTracking()
+            LocationUtils.lastKnown(getApplication())?.let { applyLocation(it) }
+        }
+    }
+
+    fun setAutoAlerts(enabled: Boolean) {
+        store.autoAlerts = enabled
+        _state.value = _state.value.copy(autoAlerts = enabled)
+        if (!enabled) {
+            AutoAlertScheduler.cancel(getApplication())
+            return
+        }
+        val s = _state.value
+        val favorite = s.active
+        val next = NextBus.forAlert(
+            departures = s.departures,
+            walkMin = s.walkMin,
+            bufferMin = s.bufferMin,
+            now = System.currentTimeMillis()
+        )
+        if (favorite != null && next != null) {
+            AutoAlertScheduler.schedule(
+                getApplication(),
+                favorite,
+                next.time,
+                s.walkMin,
+                s.bufferMin
+            )
+        } else {
+            TransitScheduler.refreshNow(getApplication())
         }
     }
 
@@ -251,6 +363,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 error = error,
                 lastUpdated = if (depsResult.isSuccess) now else _state.value.lastUpdated
             )
+
+            if (depsResult.isSuccess) {
+                val current = _state.value
+                val featured = NextBus.featured(
+                    departures = departures,
+                    walkMin = current.walkMin,
+                    bufferMin = current.bufferMin,
+                    now = now
+                )
+                WidgetUpdater.publish(
+                    context = getApplication(),
+                    favorite = favorite,
+                    next = featured,
+                    walkMin = current.walkMin,
+                    bufferMin = current.bufferMin
+                )
+                if (store.autoAlerts) {
+                    val alertBus = NextBus.forAlert(
+                        departures = departures,
+                        walkMin = current.walkMin,
+                        bufferMin = current.bufferMin,
+                        now = now,
+                        minLeaveOffsetMs = -30_000L
+                    )
+                    if (alertBus != null) {
+                        AutoAlertScheduler.schedule(
+                            context = getApplication(),
+                            favorite = favorite,
+                            departureTime = alertBus.time,
+                            walkMin = current.walkMin,
+                            bufferMin = current.bufferMin
+                        )
+                    }
+                } else {
+                    AutoAlertScheduler.cancel(getApplication())
+                }
+            }
         }
     }
 
@@ -277,6 +426,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         if (newActive != null) activate(newActive) else {
             _state.value = _state.value.copy(departures = emptyList(), vehicles = emptyList())
+            WidgetUpdater.publishEmpty(getApplication())
+            AutoAlertScheduler.cancel(getApplication())
         }
     }
 
@@ -416,6 +567,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             setWalkMin(walk)
         }
+    }
+
+    fun usePlanOption(option: PlanOption) {
+        val s = _state.value
+        val existing = s.favorites.firstOrNull {
+            it.routeId == option.routeId &&
+                it.direction == option.direction &&
+                it.stopId == option.originStop.id
+        }
+        val favorite = Favorite(
+            id = existing?.id ?: UUID.randomUUID().toString(),
+            routeId = option.routeId,
+            routeShort = option.routeShort,
+            routeName = option.routeName,
+            direction = option.direction,
+            headsign = option.headsign,
+            stopId = option.originStop.id,
+            stopName = option.originStop.title,
+            stopStreet = option.originStop.subtitle,
+            stopLat = option.originStop.lat,
+            stopLon = option.originStop.lon,
+            walkMin = option.walkMin,
+            destinationName = option.destinationStop.title
+        )
+        val favorites = s.favorites.filterNot { it.id == favorite.id } + favorite
+        store.saveFavorites(favorites)
+        store.activeId = favorite.id
+        _state.value = s.copy(
+            favorites = favorites,
+            activeId = favorite.id,
+            setupRoute = null,
+            setupDirections = emptyList(),
+            setupDirection = null,
+            setupLoading = false,
+            setupError = null
+        )
+        activate(favorite)
     }
 
     fun updateActiveFavorite(transform: (Favorite) -> Favorite) {

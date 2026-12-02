@@ -74,6 +74,7 @@ fun HomeScreen(
     onSetup: () -> Unit,
     onSettings: () -> Unit,
     onMap: () -> Unit,
+    onPlan: () -> Unit,
     onRefresh: () -> Unit,
     onSelectFavorite: (Favorite) -> Unit
 ) {
@@ -224,6 +225,7 @@ fun HomeScreen(
             onSelect = { tab ->
                 when (tab) {
                     Tab.Home -> Unit
+                    Tab.Plan -> onPlan()
                     Tab.Map -> onMap()
                     Tab.Settings -> onSettings()
                 }
@@ -324,7 +326,11 @@ private fun ActiveRouteCard(
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = favorite.headsign,
+                    text = if (favorite.destinationName.isNotBlank()) {
+                        "para ${favorite.destinationName}"
+                    } else {
+                        favorite.headsign
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextMuted,
                     maxLines = 1,

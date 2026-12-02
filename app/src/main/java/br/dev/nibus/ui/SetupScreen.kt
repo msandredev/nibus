@@ -1,5 +1,10 @@
 package br.dev.nibus.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DirectionsBus
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,10 +48,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import br.dev.nibus.UiState
 import br.dev.nibus.data.BusRoute
 import br.dev.nibus.data.RouteDirection
@@ -62,8 +70,39 @@ fun SetupScreen(
     onChooseDirection: (RouteDirection) -> Unit,
     onSave: (Stop) -> Unit,
     onRetryRoutes: () -> Unit,
-    onDone: () -> Unit
+    onDone: () -> Unit,
+    onLocationGranted: () -> Unit
 ) {
+    val context = LocalContext.current
+    val locationGranted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    val locationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        if (granted.values.any { it }) {
+            onLocationGranted()
+            Toast.makeText(context, "Localização ativada", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Permissão de localização negada", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val enableLocation = {
+        if (locationGranted) {
+            onLocationGranted()
+        } else {
+            locationLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
     val route = state.setupRoute
     val direction = state.setupDirection
     val step = when {
@@ -137,6 +176,8 @@ fun SetupScreen(
                 StopStep(
                     state = state,
                     direction = direction,
+                    locationGranted = locationGranted,
+                    onEnableLocation = enableLocation,
                     onSave = { stop ->
                         onSave(stop)
                         onDone()
@@ -355,17 +396,41 @@ private fun DirectionCard(direction: RouteDirection, onClick: () -> Unit) {
 private fun StopStep(
     state: UiState,
     direction: RouteDirection,
+    locationGranted: Boolean,
+    onEnableLocation: () -> Unit,
     onSave: (Stop) -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var nearby by rememberSaveable { mutableStateOf(true) }
 
-    val filtered = remember(query, direction) {
+    val entries = remember(query, direction, state.userLat, state.userLon) {
         val q = query.normalize()
-        direction.stops.filter { stop ->
-            q.isBlank() ||
-                stop.title.normalize().contains(q) ||
-                stop.subtitle.normalize().contains(q) ||
-                stop.seq.toString() == q
+        direction.stops
+            .filter { stop ->
+                q.isBlank() ||
+                    stop.title.normalize().contains(q) ||
+                    stop.subtitle.normalize().contains(q) ||
+                    stop.seq.toString() == q
+            }
+            .map { stop ->
+                val distance = if (state.userLat != null && state.userLon != null) {
+                    LocationUtils.distanceMeters(
+                        state.userLat,
+                        state.userLon,
+                        stop.lat,
+                        stop.lon
+                    )
+                } else {
+                    null
+                }
+                stop to distance
+            }
+    }
+    val sorted = remember(entries, nearby, state.userLat) {
+        if (nearby && state.userLat != null) {
+            entries.sortedBy { it.second ?: Float.MAX_VALUE }
+        } else {
+            entries
         }
     }
 
@@ -376,27 +441,88 @@ private fun StopStep(
             placeholder = "Rua, bairro ou ponto de referência",
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
         )
+
+        if (!locationGranted) {
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp, vertical = 4.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Lime.copy(alpha = 0.08f))
+                    .clickable(onClick = onEnableLocation)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Rounded.MyLocation,
+                    null,
+                    tint = Lime,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(Modifier.width(7.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Usar minha localização",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextMain
+                    )
+                    Text(
+                        "Para mostrar as paradas mais próximas primeiro",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextMuted
+                    )
+                }
+            }
+        } else if (state.userLat != null) {
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp, vertical = 2.dp)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (nearby) Lime else Color.White.copy(alpha = 0.05f))
+                        .clickable { nearby = true }
+                        .padding(horizontal = 11.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        "Perto de mim",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (nearby) Ink else TextMuted
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (!nearby) Lime else Color.White.copy(alpha = 0.05f))
+                        .clickable { nearby = false }
+                        .padding(horizontal = 11.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        "Ordem da linha",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (!nearby) Ink else TextMuted
+                    )
+                }
+            }
+        }
+
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(filtered, key = { it.id }) { stop ->
+            items(sorted, key = { it.first.id }) { (stop, distance) ->
                 StopRow(
                     stop = stop,
-                    distanceMeters = if (state.userLat != null && state.userLon != null) {
-                        LocationUtils.distanceMeters(
-                            state.userLat,
-                            state.userLon,
-                            stop.lat,
-                            stop.lon
-                        )
-                    } else {
-                        null
-                    },
+                    distanceMeters = distance,
+                    nearest = nearby && state.userLat != null && stop.id == sorted.firstOrNull()?.first?.id,
                     onClick = { onSave(stop) }
                 )
             }
-            if (filtered.isEmpty()) {
+            if (sorted.isEmpty()) {
                 item {
                     Text(
                         text = "Nenhuma parada encontrada",
@@ -414,6 +540,7 @@ private fun StopStep(
 private fun StopRow(
     stop: Stop,
     distanceMeters: Float?,
+    nearest: Boolean,
     onClick: () -> Unit
 ) {
     Row(
@@ -457,19 +584,22 @@ private fun StopRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (distanceMeters != null) {
-            Text(
-                text = LocationUtils.formatDistance(distanceMeters),
-                style = MaterialTheme.typography.labelSmall,
-                color = Mint
-            )
-        } else {
-            Icon(
-                Icons.Rounded.Place,
-                contentDescription = null,
-                tint = TextMuted.copy(alpha = 0.5f),
-                modifier = Modifier.size(18.dp)
-            )
+        Column(horizontalAlignment = Alignment.End) {
+            if (distanceMeters != null) {
+                Text(
+                    text = LocationUtils.formatDistance(distanceMeters),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Mint
+                )
+            }
+            if (nearest) {
+                Spacer(Modifier.height(3.dp))
+                Pill(
+                    text = "MAIS PRÓXIMA",
+                    color = Ink,
+                    background = Lime
+                )
+            }
         }
     }
 }

@@ -16,21 +16,29 @@ import br.dev.nibus.data.TimeUtils
 import br.dev.nibus.notify.LeaveAlarm
 import br.dev.nibus.ui.HomeScreen
 import br.dev.nibus.ui.MapScreen
+import br.dev.nibus.ui.PlanScreen
 import br.dev.nibus.ui.SettingsScreen
 import br.dev.nibus.ui.SetupScreen
+import br.dev.nibus.ui.Tab
 
-private enum class Screen { Home, Setup, Map, Settings }
+private enum class Screen { Home, Plan, Setup, Map, Settings }
 
 @Composable
 fun App(vm: MainViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val initialScreen = (LocalContext.current as? Activity)
-        ?.intent
-        ?.getStringExtra("screen")
+    val intent = (LocalContext.current as? Activity)?.intent
+    val initialScreen = intent?.getStringExtra("screen")
+    val planQuery = intent?.getStringExtra("planQuery")
+    val planLat = intent?.getDoubleExtra("lat", Double.NaN)?.takeUnless { it.isNaN() }
+        ?: intent?.getStringExtra("latS")?.toDoubleOrNull()
+    val planLon = intent?.getDoubleExtra("lon", Double.NaN)?.takeUnless { it.isNaN() }
+        ?: intent?.getStringExtra("lonS")?.toDoubleOrNull()
+    val planAutoSelect = intent?.getBooleanExtra("autoSelect", false) ?: false
     var screen by rememberSaveable {
         mutableStateOf(
             when (initialScreen) {
                 "map" -> Screen.Map
+                "plan" -> Screen.Plan
                 "setup" -> Screen.Setup
                 "settings" -> Screen.Settings
                 else -> Screen.Home
@@ -61,14 +69,39 @@ fun App(vm: MainViewModel = viewModel()) {
         screen = Screen.Setup
     }
 
+    val navigate: (Tab) -> Unit = { tab ->
+        screen = when (tab) {
+            Tab.Home -> Screen.Home
+            Tab.Plan -> Screen.Plan
+            Tab.Map -> Screen.Map
+            Tab.Settings -> Screen.Settings
+        }
+    }
+
     when (screen) {
         Screen.Home -> HomeScreen(
             state = state,
             onSetup = openSetup,
             onSettings = { screen = Screen.Settings },
             onMap = { screen = Screen.Map },
+            onPlan = { screen = Screen.Plan },
             onRefresh = vm::refresh,
             onSelectFavorite = { vm.setActive(it) }
+        )
+
+        Screen.Plan -> PlanScreen(
+            userLat = state.userLat,
+            userLon = state.userLon,
+            onLocationGranted = vm::onLocationPermissionGranted,
+            onUse = {
+                vm.usePlanOption(it)
+                screen = Screen.Home
+            },
+            onNavigate = navigate,
+            initialQuery = planQuery,
+            overrideLat = planLat,
+            overrideLon = planLon,
+            autoSelect = planAutoSelect
         )
 
         Screen.Setup -> SetupScreen(
@@ -79,7 +112,8 @@ fun App(vm: MainViewModel = viewModel()) {
             onChooseDirection = vm::chooseSetupDirection,
             onSave = vm::saveSetup,
             onRetryRoutes = vm::retryRoutes,
-            onDone = { screen = Screen.Home }
+            onDone = { screen = Screen.Home },
+            onLocationGranted = vm::onLocationPermissionGranted
         )
 
         Screen.Map -> MapScreen(
@@ -124,7 +158,9 @@ fun App(vm: MainViewModel = viewModel()) {
             onWalkMin = vm::setWalkMin,
             onBufferMin = vm::setBufferMin,
             onRefreshSec = vm::setRefreshSec,
-            onLocation = vm::updateLocation
+            onLocation = vm::updateLocation,
+            onUseLocation = vm::setUseLocation,
+            onAutoAlerts = vm::setAutoAlerts
         )
     }
 }

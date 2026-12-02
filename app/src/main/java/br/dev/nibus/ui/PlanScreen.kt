@@ -1,0 +1,585 @@
+package br.dev.nibus.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AltRoute
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DirectionsBus
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import br.dev.nibus.PlanViewModel
+import br.dev.nibus.data.DestinationCandidate
+import br.dev.nibus.data.PlanOption
+import br.dev.nibus.data.TimeUtils
+
+@Composable
+fun PlanScreen(
+    userLat: Double?,
+    userLon: Double?,
+    onLocationGranted: () -> Unit,
+    onUse: (PlanOption) -> Unit,
+    onNavigate: (Tab) -> Unit,
+    initialQuery: String? = null,
+    overrideLat: Double? = null,
+    overrideLon: Double? = null,
+    autoSelect: Boolean = false,
+    vm: PlanViewModel = viewModel()
+) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val selected = state.selected
+    val indexError = state.indexError
+    val planError = state.error
+    val context = LocalContext.current
+    val locationGranted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        if (granted.values.any { it }) {
+            onLocationGranted()
+            Toast.makeText(context, "Localização ativada", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Permissão de localização negada", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(userLat, userLon, overrideLat, overrideLon) {
+        val lat = overrideLat ?: userLat
+        val lon = overrideLon ?: userLon
+        if (lat != null && lon != null) {
+            vm.setOrigin(lat, lon)
+        }
+    }
+
+    LaunchedEffect(initialQuery) {
+        if (!initialQuery.isNullOrBlank()) {
+            vm.setQuery(initialQuery)
+        }
+    }
+
+    LaunchedEffect(autoSelect, state.candidates, selected) {
+        if (autoSelect && selected == null && state.candidates.isNotEmpty()) {
+            vm.select(state.candidates.first())
+        }
+    }
+
+    AppBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            ScreenHeader(
+                title = "Para onde?",
+                subtitle = "Linhas que passam perto de você",
+                onBack = { onNavigate(Tab.Home) }
+            )
+
+            LazyColumn(
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 110.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    if (state.loadingIndex) {
+                        IndexingCard(state.indexProgress, state.indexTotal)
+                    } else if (indexError != null) {
+                        GlassCard {
+                            Text(
+                                "Não foi possível mapear as paradas",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextMain
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                indexError,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextMuted
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Lime)
+                                    .clickable { vm.retryIndex() }
+                                    .padding(horizontal = 16.dp, vertical = 11.dp)
+                            ) {
+                                Text(
+                                    "Tentar novamente",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Ink,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    } else {
+                        SearchField(
+                            value = state.query,
+                            onValueChange = vm::setQuery,
+                            placeholder = "Terminal, rua ou bairro de destino"
+                        )
+                    }
+                }
+
+                if (!state.hasLocation && !state.loadingIndex) {
+                    item {
+                        GlassCard {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.MyLocation,
+                                    null,
+                                    tint = Lime,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        if (locationGranted) "Obtendo sua localização…" else "Ative sua localização",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = TextMain
+                                    )
+                                    Text(
+                                        "Precisamos dela para saber quais ônibus estão perto de você.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = TextMuted
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Lime)
+                                        .clickable {
+                                            if (locationGranted) {
+                                                onLocationGranted()
+                                            } else {
+                                                permissionLauncher.launch(
+                                                    arrayOf(
+                                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        if (locationGranted) "Tentar" else "Permitir",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Ink
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (selected == null) {
+                    if (state.query.trim().length >= 2 && state.candidates.isEmpty() && !state.loadingIndex) {
+                        item {
+                            Text(
+                                "Nenhuma parada encontrada. Tente o nome do terminal, uma rua ou o bairro.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextMuted,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+                    items(state.candidates, key = { it.stopId }) { candidate ->
+                        DestinationRow(candidate) { vm.select(candidate) }
+                    }
+                    if (state.query.isBlank() && state.indexReady) {
+                        item {
+                            GlassCard {
+                                Icon(
+                                    Icons.Rounded.AltRoute,
+                                    null,
+                                    tint = Lime,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "Digite seu destino",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = TextMain
+                                )
+                                Text(
+                                    "O Nibus procura as paradas de todos os sentidos e mostra as linhas que passam perto de você e vão até lá.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextMuted
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    item {
+                        SelectedDestination(selected, onClear = vm::clearDestination)
+                    }
+                    if (state.loadingOptions) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 24.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(
+                                    color = Lime,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "Procurando os ônibus perto de você…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextMuted
+                                )
+                            }
+                        }
+                    }
+                    if (planError != null && !state.loadingOptions) {
+                        item { ErrorBanner(planError) }
+                    }
+                    items(state.options, key = { "${it.routeId}-${it.direction}-${it.originStop.id}" }) { option ->
+                        OptionCard(option) { onUse(option) }
+                    }
+                    if (state.options.isNotEmpty()) {
+                        item {
+                            Text(
+                                "Somente linhas diretas, sem baldeação. Toque em uma opção para acompanhar essa linha.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextMuted.copy(alpha = 0.75f),
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        BottomBar(
+            current = Tab.Plan,
+            onSelect = onNavigate,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun IndexingCard(done: Int, total: Int) {
+    GlassCard {
+        Text(
+            "Mapeando as linhas de São José dos Pinhais",
+            style = MaterialTheme.typography.titleMedium,
+            color = TextMain
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (total > 0) "$done de $total linhas" else "Buscando os trajetos…",
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextMuted
+        )
+        Spacer(Modifier.height(10.dp))
+        if (total > 0) {
+            LinearProgressIndicator(
+                progress = { done.toFloat() / total.toFloat() },
+                color = Lime,
+                trackColor = Color.White.copy(alpha = 0.08f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(50))
+            )
+        } else {
+            LinearProgressIndicator(
+                color = Lime,
+                trackColor = Color.White.copy(alpha = 0.08f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(50))
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Isso é feito uma vez e fica salvo no aparelho.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextMuted.copy(alpha = 0.7f)
+        )
+    }
+}
+
+@Composable
+private fun DestinationRow(candidate: DestinationCandidate, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(SurfaceDark)
+            .border(1.dp, Divider, RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Lime.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Rounded.Place,
+                null,
+                tint = Lime,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = candidate.label,
+                style = MaterialTheme.typography.titleMedium,
+                color = TextMain,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = candidate.subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            Icons.Rounded.ChevronRight,
+            null,
+            tint = TextMuted,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun SelectedDestination(candidate: DestinationCandidate, onClear: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Lime.copy(alpha = 0.08f))
+            .border(1.dp, Lime.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.Place, null, tint = Lime, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "Destino",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted
+            )
+            Text(
+                candidate.label,
+                style = MaterialTheme.typography.titleMedium,
+                color = TextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            "trocar",
+            style = MaterialTheme.typography.labelLarge,
+            color = Lime,
+            modifier = Modifier
+                .clickable(onClick = onClear)
+                .padding(8.dp)
+        )
+    }
+}
+
+@Composable
+private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
+    GlassCard(padding = 0.dp) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onUse)
+                .padding(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RouteNumber(option.routeShort)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = option.routeName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "→ ${option.headsign}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                LiveBadge(live = option.live)
+            }
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = Divider)
+            Spacer(Modifier.height(10.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Rounded.DirectionsBus,
+                    null,
+                    tint = TextMuted,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = option.originStop.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextMain,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${option.walkMin} min a pé",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Mint
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Rounded.Place,
+                    null,
+                    tint = TextMuted,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = option.destinationStop.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "~${option.rideMinutes} min no ônibus",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.04f))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        "PRÓXIMO",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                    Text(
+                        text = option.nextTime?.let { TimeUtils.formatTime(it) } ?: "--:--",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = TextMain
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        "SAIR DE CASA",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                    Text(
+                        text = when {
+                            option.leaveAt == null -> "--:--"
+                            option.leaveAt <= System.currentTimeMillis() -> "agora"
+                            else -> TimeUtils.formatTime(option.leaveAt)
+                        },
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Lime
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Usar esta linha →",
+                style = MaterialTheme.typography.labelLarge,
+                color = Lime,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.End
+            )
+        }
+    }
+}

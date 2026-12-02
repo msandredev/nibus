@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -283,6 +284,7 @@ fun ErrorBanner(message: String, onRetry: (() -> Unit)? = null) {
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Home("Início", Icons.Rounded.Home),
+    Plan("Destino", Icons.Rounded.AltRoute),
     Map("Mapa", Icons.Rounded.Map),
     Settings("Ajustes", Icons.Rounded.Tune)
 }

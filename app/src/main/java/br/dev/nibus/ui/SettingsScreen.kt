@@ -1,6 +1,9 @@
 package br.dev.nibus.ui
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,11 +33,14 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -45,8 +51,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import br.dev.nibus.UiState
 import br.dev.nibus.data.Favorite
+import br.dev.nibus.widget.NibusWidgetProvider
 
 @Composable
 fun SettingsScreen(
@@ -58,18 +66,25 @@ fun SettingsScreen(
     onWalkMin: (Int) -> Unit,
     onBufferMin: (Int) -> Unit,
     onRefreshSec: (Int) -> Unit,
-    onLocation: () -> Boolean
+    onLocation: () -> Boolean,
+    onUseLocation: (Boolean) -> Unit,
+    onAutoAlerts: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
+    val locationGranted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
         if (granted.values.any { it }) {
-            if (onLocation()) {
-                Toast.makeText(context, "Tempo a pé atualizado", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(context, "Não consegui obter sua localização", Toast.LENGTH_SHORT).show()
-            }
+            onUseLocation(true)
+            onLocation()
+            Toast.makeText(context, "Localização ativada", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(context, "Permissão de localização negada", Toast.LENGTH_SHORT).show()
         }
@@ -128,6 +143,236 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Lime
                             )
+                        }
+                    }
+                }
+
+                item {
+                    SectionHeader("LOCALIZAÇÃO")
+                    Spacer(Modifier.height(8.dp))
+                    GlassCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Usar localização em tempo real",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextMain
+                                )
+                                Text(
+                                    "Recalcula a caminhada enquanto você se move",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextMuted
+                                )
+                            }
+                            Switch(
+                                checked = state.useLocation,
+                                onCheckedChange = { checked ->
+                                    when {
+                                        !checked -> onUseLocation(false)
+                                        locationGranted -> onUseLocation(true)
+                                        else -> permissionLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                                            )
+                                        )
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Ink,
+                                    checkedTrackColor = Lime,
+                                    uncheckedThumbColor = TextMuted,
+                                    uncheckedTrackColor = Color.White.copy(alpha = 0.12f)
+                                )
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        if (locationGranted) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Mint.copy(alpha = 0.08f))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MyLocation,
+                                    null,
+                                    tint = Mint,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                Text(
+                                    text = if (state.distanceToStop != null) {
+                                        "Parada a ${state.distanceLabel} · ${state.walkMin} min a pé"
+                                    } else {
+                                        "Obtendo sua localização…"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Mint
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.05f))
+                                    .clickable {
+                                        if (onLocation()) {
+                                            Toast.makeText(
+                                                context,
+                                                "Localização atualizada",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                "Ainda não consegui obter sua localização",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MyLocation,
+                                    null,
+                                    tint = Lime,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Atualizar localização agora",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextMain
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Lime.copy(alpha = 0.10f))
+                                    .clickable {
+                                        permissionLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                                            )
+                                        )
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MyLocation,
+                                    null,
+                                    tint = Lime,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Permitir acesso à localização",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Lime
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    SectionHeader("AVISOS")
+                    Spacer(Modifier.height(8.dp))
+                    GlassCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Avisos automáticos",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextMain
+                                )
+                                Text(
+                                    "Na hora de sair para o próximo ônibus que você consegue pegar",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextMuted
+                                )
+                            }
+                            Switch(
+                                checked = state.autoAlerts,
+                                onCheckedChange = onAutoAlerts,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Ink,
+                                    checkedTrackColor = Lime,
+                                    uncheckedThumbColor = TextMuted,
+                                    uncheckedTrackColor = Color.White.copy(alpha = 0.12f)
+                                )
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Funciona de 5h às 23h. Com o app fechado, o Android pode atrasar o aviso; o botão “avisar” agenda um alarme pontual.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMuted.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+
+                item {
+                    SectionHeader("WIDGET")
+                    Spacer(Modifier.height(8.dp))
+                    GlassCard(padding = 0.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val manager = AppWidgetManager.getInstance(context)
+                                    if (manager.isRequestPinAppWidgetSupported) {
+                                        val ok = manager.requestPinAppWidget(
+                                            ComponentName(context, NibusWidgetProvider::class.java),
+                                            null,
+                                            null
+                                        )
+                                        if (!ok) {
+                                            Toast.makeText(
+                                                context,
+                                                "Adicione o widget pela tela inicial",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "Adicione o widget Nibus pela tela inicial",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                                .padding(horizontal = 18.dp, vertical = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Widgets,
+                                null,
+                                tint = Lime,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(9.dp))
+                            Column {
+                                Text(
+                                    "Adicionar à tela inicial",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextMain
+                                )
+                                Text(
+                                    "Próximo ônibus e hora de sair sem abrir o app",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextMuted
+                                )
+                            }
                         }
                     }
                 }
@@ -286,7 +531,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     GlassCard {
                         Text(
-                            "Nibus 0.1",
+                            "Nibus 0.2",
                             style = MaterialTheme.typography.titleLarge,
                             color = TextMain
                         )

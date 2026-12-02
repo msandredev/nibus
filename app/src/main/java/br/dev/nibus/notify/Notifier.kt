@@ -35,7 +35,12 @@ object Notifier {
         }
     }
 
-    fun showLeave(context: Context, title: String, text: String) {
+    fun showLeave(
+        context: Context,
+        title: String,
+        text: String,
+        showDisableAction: Boolean = false
+    ) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -49,7 +54,7 @@ object Notifier {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
@@ -58,9 +63,22 @@ object Notifier {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setAutoCancel(true)
             .setContentIntent(open)
-            .build()
+
+        if (showDisableAction) {
+            val disableIntent = Intent(context, AutoAlertReceiver::class.java).apply {
+                action = AutoAlertScheduler.ACTION_DISABLE
+            }
+            val disable = PendingIntent.getBroadcast(
+                context,
+                9002,
+                disableIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Desativar avisos", disable)
+        }
+
         context.getSystemService(NotificationManager::class.java)
-            .notify((System.currentTimeMillis() % 100000).toInt(), notification)
+            .notify((System.currentTimeMillis() % 100000).toInt(), builder.build())
     }
 }
 

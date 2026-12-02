@@ -1,3 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Nibus</string>
+    <string name="widget_name">Nibus — próximo ônibus</string>
+    <string name="widget_description">Próximo ônibus e hora de sair, direto na tela inicial.</string>
 </resources>
