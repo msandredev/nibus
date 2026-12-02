@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
+import br.dev.nibus.data.City
 import br.dev.nibus.data.TimeUtils
 import br.dev.nibus.notify.LeaveAlarm
 import br.dev.nibus.ui.HomeScreen
@@ -34,6 +35,10 @@ fun App(vm: MainViewModel = viewModel()) {
     val planLon = intent?.getDoubleExtra("lon", Double.NaN)?.takeUnless { it.isNaN() }
         ?: intent?.getStringExtra("lonS")?.toDoubleOrNull()
     val planAutoSelect = intent?.getBooleanExtra("autoSelect", false) ?: false
+    val cityExtra = intent?.getStringExtra("city")
+    androidx.compose.runtime.LaunchedEffect(cityExtra) {
+        if (cityExtra != null) vm.selectCity(City.fromKey(cityExtra))
+    }
     var screen by rememberSaveable {
         mutableStateOf(
             when (initialScreen) {
@@ -90,11 +95,20 @@ fun App(vm: MainViewModel = viewModel()) {
         )
 
         Screen.Plan -> PlanScreen(
+            city = state.city,
             userLat = state.userLat,
             userLon = state.userLon,
             onLocationGranted = vm::onLocationPermissionGranted,
-            onUse = {
-                vm.usePlanOption(it)
+            onUse = { option ->
+                vm.usePlanOption(option)
+                val second = option.secondLeg
+                if (second != null) {
+                    Toast.makeText(
+                        context,
+                        "Linha ${option.routeShort} ativada. Depois pegue a ${second.routeShort} em ${option.transferName}.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
                 screen = Screen.Home
             },
             onNavigate = navigate,
@@ -160,7 +174,8 @@ fun App(vm: MainViewModel = viewModel()) {
             onRefreshSec = vm::setRefreshSec,
             onLocation = vm::updateLocation,
             onUseLocation = vm::setUseLocation,
-            onAutoAlerts = vm::setAutoAlerts
+            onAutoAlerts = vm::setAutoAlerts,
+            onCity = vm::selectCity
         )
     }
 }

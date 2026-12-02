@@ -7,7 +7,9 @@ data class IndexedDirection(
     val dir: Int,
     val headsign: String,
     val tripIds: Set<Long>,
-    val stops: List<Stop>
+    val stops: List<Stop>,
+    val routeColor: String = "",
+    val routeTextColor: String = ""
 )
 
 data class DestinationCandidate(
@@ -27,6 +29,22 @@ data class DestinationCandidate(
         }.joinToString(" · ")
 }
 
+data class PlanLeg(
+    val routeId: Int,
+    val routeShort: String,
+    val routeName: String,
+    val direction: Int,
+    val headsign: String,
+    val fromStop: Stop,
+    val toStop: Stop,
+    val departure: Long,
+    val rideMinutes: Int,
+    val live: Boolean,
+    val vehicleId: String? = null,
+    val routeColor: String = "",
+    val routeTextColor: String = ""
+)
+
 data class PlanOption(
     val routeId: Int,
     val routeShort: String,
@@ -40,5 +58,12 @@ data class PlanOption(
     val nextTime: Long?,
     val leaveAt: Long?,
     val live: Boolean,
-    val rideMinutes: Int
+    val rideMinutes: Int,
+    val vehicleId: String? = null,
+    val routeColor: String = "",
+    val routeTextColor: String = "",
+    val secondLeg: PlanLeg? = null,
+    val transferName: String? = null,
+    val transferWalkMin: Int = 0,
+    val arrivalTime: Long? = null
 )

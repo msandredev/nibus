@@ -82,7 +82,10 @@ data class Favorite(
     val stopLat: Double,
     val stopLon: Double,
     val walkMin: Int,
-    val destinationName: String = ""
+    val destinationName: String = "",
+    val city: String = City.SAO_JOSE.key,
+    val routeColor: String = "",
+    val routeTextColor: String = ""
 ) {
     val routeLabel: String get() = "$routeShort · $routeName"
     val stopLabel: String get() = stopName.ifBlank { stopStreet }

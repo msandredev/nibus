@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import br.dev.nibus.UiState
+import br.dev.nibus.data.City
 import br.dev.nibus.data.Favorite
 import br.dev.nibus.widget.NibusWidgetProvider
 
@@ -68,7 +69,8 @@ fun SettingsScreen(
     onRefreshSec: (Int) -> Unit,
     onLocation: () -> Boolean,
     onUseLocation: (Boolean) -> Unit,
-    onAutoAlerts: (Boolean) -> Unit
+    onAutoAlerts: (Boolean) -> Unit,
+    onCity: (City) -> Unit
 ) {
     val context = LocalContext.current
     val locationGranted = ContextCompat.checkSelfPermission(
@@ -104,6 +106,55 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                item {
+                    SectionHeader("CIDADE")
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        City.entries.forEach { option ->
+                            val selected = state.city == option
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(
+                                        if (selected) Lime.copy(alpha = 0.12f)
+                                        else SurfaceDark
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) Lime.copy(alpha = 0.45f) else Divider,
+                                        RoundedCornerShape(18.dp)
+                                    )
+                                    .clickable { onCity(option) }
+                                    .padding(14.dp)
+                            ) {
+                                Text(
+                                    option.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (selected) Lime else TextMain
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    if (option.realtime) "Tempo real" else "Horários oficiais",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                            }
+                        }
+                    }
+                    if (state.city == City.CURITIBA) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Curitiba usa o GTFS oficial da URBS. O tempo real dos veículos exige uma credencial pessoal da URBS; por enquanto o app trabalha com os horários programados.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMuted.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+
                 item {
                     SectionHeader("MINHAS LINHAS")
                     Spacer(Modifier.height(8.dp))
@@ -531,7 +582,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     GlassCard {
                         Text(
-                            "Nibus 0.2",
+                            "Nibus 0.3",
                             style = MaterialTheme.typography.titleLarge,
                             color = TextMain
                         )
@@ -543,7 +594,7 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "Os dados vêm da plataforma Bus2/Mobilibus, a mesma usada pelo app oficial VEM. Este é um projeto independente, não oficial, e o serviço pode mudar sem aviso.",
+                            "São José dos Pinhais usa a plataforma Bus2/Mobilibus (tempo real). Curitiba usa o GTFS oficial da URBS, com horários programados. Este é um projeto independente, não oficial, e os serviços podem mudar sem aviso.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextMuted.copy(alpha = 0.8f)
                         )
@@ -576,17 +627,26 @@ private fun FavoriteSettingRow(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val badgeBackground = if (active) {
+            routeBadgeBackground(favorite.routeColor)
+        } else {
+            Color.White.copy(alpha = 0.06f)
+        }
         Box(
             modifier = Modifier
                 .size(38.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (active) Lime else Color.White.copy(alpha = 0.06f)),
+                .background(badgeBackground),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = favorite.routeShort,
                 style = MaterialTheme.typography.titleMedium,
-                color = if (active) Ink else TextMain,
+                color = if (active) {
+                    routeBadgeContent(badgeBackground, favorite.routeTextColor)
+                } else {
+                    TextMain
+                },
                 fontWeight = FontWeight.Bold
             )
         }

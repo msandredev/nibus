@@ -93,18 +93,20 @@ fun GlassCard(
 fun RouteNumber(
     text: String,
     modifier: Modifier = Modifier,
-    large: Boolean = false
+    large: Boolean = false,
+    background: Color = Lime,
+    contentColor: Color = Ink
 ) {
     Box(
         modifier = modifier
             .size(if (large) 56.dp else 46.dp)
             .clip(RoundedCornerShape(if (large) 18.dp else 15.dp))
-            .background(Lime),
+            .background(background),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            color = Ink,
+            color = contentColor,
             fontFamily = Bebas,
             fontSize = if (large) 30.sp else 24.sp,
             letterSpacing = 0.5.sp

@@ -53,12 +53,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import br.dev.nibus.PlanViewModel
+import br.dev.nibus.data.City
 import br.dev.nibus.data.DestinationCandidate
 import br.dev.nibus.data.PlanOption
 import br.dev.nibus.data.TimeUtils
 
 @Composable
 fun PlanScreen(
+    city: City,
     userLat: Double?,
     userLon: Double?,
     onLocationGranted: () -> Unit,
@@ -91,6 +93,10 @@ fun PlanScreen(
         } else {
             Toast.makeText(context, "Permissão de localização negada", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    LaunchedEffect(city) {
+        vm.setCity(city)
     }
 
     LaunchedEffect(userLat, userLon, overrideLat, overrideLon) {
@@ -132,7 +138,7 @@ fun PlanScreen(
             ) {
                 item {
                     if (state.loadingIndex) {
-                        IndexingCard(state.indexProgress, state.indexTotal)
+                        IndexingCard(state.indexProgress, state.indexTotal, city.label)
                     } else if (indexError != null) {
                         GlassCard {
                             Text(
@@ -290,13 +296,13 @@ fun PlanScreen(
                     if (planError != null && !state.loadingOptions) {
                         item { ErrorBanner(planError) }
                     }
-                    items(state.options, key = { "${it.routeId}-${it.direction}-${it.originStop.id}" }) { option ->
+                    items(state.options) { option ->
                         OptionCard(option) { onUse(option) }
                     }
                     if (state.options.isNotEmpty()) {
                         item {
                             Text(
-                                "Somente linhas diretas, sem baldeação. Toque em uma opção para acompanhar essa linha.",
+                                "Rotas diretas e com uma baldeação. Toque em uma opção para acompanhar a primeira linha.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextMuted.copy(alpha = 0.75f),
                                 modifier = Modifier.padding(vertical = 4.dp)
@@ -318,10 +324,10 @@ fun PlanScreen(
 }
 
 @Composable
-private fun IndexingCard(done: Int, total: Int) {
+private fun IndexingCard(done: Int, total: Int, cityLabel: String) {
     GlassCard {
         Text(
-            "Mapeando as linhas de São José dos Pinhais",
+            "Mapeando as linhas de $cityLabel",
             style = MaterialTheme.typography.titleMedium,
             color = TextMain
         )
@@ -453,6 +459,7 @@ private fun SelectedDestination(candidate: DestinationCandidate, onClear: () -> 
 
 @Composable
 private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
+    val second = option.secondLeg
     GlassCard(padding = 0.dp) {
         Column(
             modifier = Modifier
@@ -461,7 +468,12 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
                 .padding(14.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RouteNumber(option.routeShort)
+                val badgeBackground = routeBadgeBackground(option.routeColor)
+                RouteNumber(
+                    option.routeShort,
+                    background = badgeBackground,
+                    contentColor = routeBadgeContent(badgeBackground, option.routeTextColor)
+                )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -479,7 +491,17 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                LiveBadge(live = option.live)
+                Column(horizontalAlignment = Alignment.End) {
+                    if (second != null) {
+                        Pill(
+                            text = "1 BALDEAÇÃO",
+                            color = Amber,
+                            background = Amber.copy(alpha = 0.12f)
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    LiveBadge(live = option.live)
+                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -526,10 +548,78 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "~${option.rideMinutes} min no ônibus",
+                    text = if (second == null) {
+                        "~${option.rideMinutes} min no ônibus"
+                    } else {
+                        "~${option.rideMinutes + second.rideMinutes} min total"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted
                 )
+            }
+
+            if (second != null) {
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = Divider)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "BALDEAÇÃO EM ${second.fromStop.title.uppercase()} · ${option.transferWalkMin} MIN A PÉ",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Amber
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val secondBackground = routeBadgeBackground(second.routeColor)
+                    RouteNumber(
+                        second.routeShort,
+                        background = secondBackground,
+                        contentColor = routeBadgeContent(secondBackground, second.routeTextColor)
+                    )
+                    Spacer(Modifier.width(9.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = second.routeName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextMain,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "→ ${second.headsign}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            "EMBARQUE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                        Text(
+                            text = TimeUtils.formatTime(second.departure),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = TextMain
+                        )
+                        if (second.vehicleId != null) {
+                            Text(
+                                "veículo ${second.vehicleId}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Mint
+                            )
+                        }
+                    }
+                }
+                if (option.arrivalTime != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Chega ~${TimeUtils.formatTime(option.arrivalTime)} · 1 baldeação",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Mint
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -553,6 +643,13 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
                         style = MaterialTheme.typography.headlineMedium,
                         color = TextMain
                     )
+                    if (option.vehicleId != null) {
+                        Text(
+                            "veículo ${option.vehicleId}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Mint
+                        )
+                    }
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
@@ -574,7 +671,7 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
 
             Spacer(Modifier.height(8.dp))
             Text(
-                "Usar esta linha →",
+                if (second == null) "Usar esta linha →" else "Usar a primeira linha →",
                 style = MaterialTheme.typography.labelLarge,
                 color = Lime,
                 modifier = Modifier.fillMaxWidth(),

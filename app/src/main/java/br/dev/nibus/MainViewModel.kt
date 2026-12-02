@@ -5,9 +5,10 @@ import android.location.Location
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import br.dev.nibus.data.BusRoute
+import br.dev.nibus.data.City
 import br.dev.nibus.data.Departure
 import br.dev.nibus.data.Favorite
-import br.dev.nibus.data.MobilibusApi
+import br.dev.nibus.data.TransitApi
 import br.dev.nibus.data.NextBus
 import br.dev.nibus.data.PlanOption
 import br.dev.nibus.data.RouteDirection
@@ -49,6 +50,7 @@ data class UiState(
     val locationUpdatedAt: Long? = null,
     val useLocation: Boolean = true,
     val autoAlerts: Boolean = false,
+    val city: City = City.SAO_JOSE,
     val lastUpdated: Long? = null,
     val setupRoute: BusRoute? = null,
     val setupDirections: List<RouteDirection> = emptyList(),
@@ -89,6 +91,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = Store(application)
     private val directionCache = mutableMapOf<Int, List<RouteDirection>>()
     private var lastAttempt = 0L
+    private var city: City = City.fromKey(store.city)
 
     @Volatile
     private var foreground = true
@@ -100,13 +103,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             bufferMin = store.bufferMin,
             refreshSec = store.refreshSec,
             useLocation = store.useLocation,
-            autoAlerts = store.autoAlerts
+            autoAlerts = store.autoAlerts,
+            city = city
         )
     )
     val state: kotlinx.coroutines.flow.StateFlow<UiState> = _state
 
     init {
-        val saved = store.favorites()
+        val saved = store.favorites().filter { it.city == city.key }
         val active = saved.firstOrNull { it.id == store.activeId } ?: saved.firstOrNull()
         _state.value = _state.value.copy(
             favorites = saved,
@@ -198,7 +202,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             s.favorites
         }
         if (favorites != s.favorites) {
-            store.saveFavorites(favorites)
+            persistCurrentFavorites(favorites)
         }
         _state.value = s.copy(
             userLat = location.latitude,
@@ -251,7 +255,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadRoutes() {
         viewModelScope.launch {
             try {
-                val routes = MobilibusApi.routes()
+                val routes = TransitApi.routes(getApplication(), city)
                 _state.value = _state.value.copy(routes = routes, loadingRoutes = false)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
@@ -304,7 +308,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun directionsFor(routeId: Int): List<RouteDirection> {
         directionCache[routeId]?.let { return it }
-        val dirs = MobilibusApi.directions(routeId)
+        val dirs = TransitApi.directions(getApplication(), city, routeId)
         directionCache[routeId] = dirs
         return dirs
     }
@@ -319,14 +323,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val currentDir = _state.value.direction
             val depsResult = runCatching {
-                MobilibusApi.departures(
+                TransitApi.departures(
+                    context = getApplication(),
+                    city = city,
                     stopId = favorite.stopId,
                     routeId = favorite.routeId,
                     routeShortName = favorite.routeShort
                 )
             }
             val vehiclesResult = runCatching {
-                MobilibusApi.vehicles(favorite.routeShort)
+                TransitApi.vehicles(getApplication(), city, favorite.routeShort)
             }
 
             val now = System.currentTimeMillis()
@@ -404,14 +410,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setActive(favorite: Favorite) {
+        if (favorite.city != city.key) return
         store.activeId = favorite.id
         activate(favorite)
+    }
+
+    fun selectCity(newCity: City) {
+        if (newCity == city) return
+        store.city = newCity.key
+        city = newCity
+        directionCache.clear()
+        val favorites = store.favorites().filter { it.city == newCity.key }
+        val active = favorites.firstOrNull { it.id == store.activeId }
+            ?: favorites.firstOrNull()
+        store.activeId = active?.id
+        _state.value = _state.value.copy(
+            city = newCity,
+            routes = emptyList(),
+            loadingRoutes = true,
+            favorites = favorites,
+            activeId = active?.id,
+            active = active,
+            direction = null,
+            departures = emptyList(),
+            vehicles = emptyList(),
+            error = null,
+            setupRoute = null,
+            setupDirections = emptyList(),
+            setupDirection = null,
+            setupLoading = false,
+            setupError = null
+        )
+        AutoAlertScheduler.cancel(getApplication())
+        if (active != null) {
+            activate(active)
+        } else {
+            WidgetUpdater.publishEmpty(getApplication())
+        }
+        loadRoutes()
+        TransitScheduler.refreshNow(getApplication())
     }
 
     fun deleteFavorite(favorite: Favorite) {
         LeaveAlarm.cancel(getApplication(), favorite)
         val remaining = _state.value.favorites.filterNot { it.id == favorite.id }
-        store.saveFavorites(remaining)
+        persistCurrentFavorites(remaining)
         val newActive = when {
             _state.value.activeId != favorite.id -> remaining.firstOrNull { it.id == _state.value.activeId }
             else -> remaining.firstOrNull()
@@ -438,7 +481,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val favorites = _state.value.favorites.map {
             if (it.id == active?.id) active else it
         }
-        store.saveFavorites(favorites)
+        persistCurrentFavorites(favorites)
         _state.value = _state.value.copy(walkMin = value, active = active, favorites = favorites)
     }
 
@@ -546,10 +589,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             stopStreet = stop.subtitle,
             stopLat = stop.lat,
             stopLon = stop.lon,
-            walkMin = s.walkMin
+            walkMin = s.walkMin,
+            city = city.key,
+            routeColor = route.color.orEmpty(),
+            routeTextColor = route.textColor.orEmpty()
         )
         val favorites = s.favorites + favorite
-        store.saveFavorites(favorites)
+        persistCurrentFavorites(favorites)
         store.activeId = favorite.id
         _state.value = s.copy(
             favorites = favorites,
@@ -589,10 +635,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             stopLat = option.originStop.lat,
             stopLon = option.originStop.lon,
             walkMin = option.walkMin,
-            destinationName = option.destinationStop.title
+            destinationName = if (option.secondLeg != null) {
+                "baldeação em ${option.transferName} → ${option.destinationStop.title}"
+            } else {
+                option.destinationStop.title
+            },
+            city = city.key,
+            routeColor = option.routeColor,
+            routeTextColor = option.routeTextColor
         )
         val favorites = s.favorites.filterNot { it.id == favorite.id } + favorite
-        store.saveFavorites(favorites)
+        persistCurrentFavorites(favorites)
         store.activeId = favorite.id
         _state.value = s.copy(
             favorites = favorites,
@@ -611,8 +664,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val active = s.active ?: return
         val updated = transform(active)
         val favorites = s.favorites.map { if (it.id == updated.id) updated else it }
-        store.saveFavorites(favorites)
+        persistCurrentFavorites(favorites)
         _state.value = s.copy(active = updated, favorites = favorites)
         activate(updated)
     }
+    private fun persistCurrentFavorites(current: List<Favorite>) {
+        val others = store.favorites().filter { it.city != city.key }
+        store.saveFavorites(others + current)
+    }
+
 }

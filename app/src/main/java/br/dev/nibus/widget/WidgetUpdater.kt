@@ -16,7 +16,9 @@ data class WidgetSnapshot(
     val leaveTime: Long?,
     val live: Boolean,
     val updatedAt: Long,
-    val walkMin: Int
+    val walkMin: Int,
+    val routeColor: String = "",
+    val routeTextColor: String = ""
 ) {
     fun toJson(): String = JSONObject()
         .put("hasFavorite", hasFavorite)
@@ -27,6 +29,8 @@ data class WidgetSnapshot(
         .put("live", live)
         .put("updatedAt", updatedAt)
         .put("walkMin", walkMin)
+        .put("routeColor", routeColor)
+        .put("routeTextColor", routeTextColor)
         .toString()
 
     companion object {
@@ -42,7 +46,9 @@ data class WidgetSnapshot(
                     leaveTime = o.optLongOrNull("leaveTime"),
                     live = o.optBoolean("live", false),
                     updatedAt = o.optLong("updatedAt", 0L),
-                    walkMin = o.optInt("walkMin", 0)
+                    walkMin = o.optInt("walkMin", 0),
+                    routeColor = o.optString("routeColor"),
+                    routeTextColor = o.optString("routeTextColor")
                 )
             } catch (_: Exception) {
                 null
@@ -68,7 +74,9 @@ object WidgetUpdater {
             leaveTime = next?.let { NextBus.leaveAt(it, walkMin, bufferMin) },
             live = next?.live == true,
             updatedAt = now,
-            walkMin = walkMin
+            walkMin = walkMin,
+            routeColor = favorite.routeColor,
+            routeTextColor = favorite.routeTextColor
         )
         Store(context).saveWidgetSnapshot(snapshot.toJson())
         NibusWidgetProvider.updateAll(context)
@@ -84,7 +92,9 @@ object WidgetUpdater {
                 leaveTime = null,
                 live = false,
                 updatedAt = System.currentTimeMillis(),
-                walkMin = 0
+                walkMin = 0,
+                routeColor = "",
+                routeTextColor = ""
             ).toJson()
         )
         NibusWidgetProvider.updateAll(context)
@@ -123,7 +133,8 @@ object WidgetUpdater {
             nextTime = next?.let { TimeUtils.formatTime(it) } ?: "--:--",
             leaveTime = leaveText,
             live = snapshot.live,
-            updated = updatedText
+            updated = updatedText,
+            routeColor = snapshot.routeColor
         )
     }
 
@@ -133,7 +144,8 @@ object WidgetUpdater {
         val nextTime: String,
         val leaveTime: String,
         val live: Boolean,
-        val updated: String
+        val updated: String,
+        val routeColor: String = ""
     )
 }
 

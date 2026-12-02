@@ -28,7 +28,10 @@ class Store(context: Context) {
                             stopLat = o.safeDouble("stopLat") ?: 0.0,
                             stopLon = o.safeDouble("stopLon") ?: 0.0,
                             walkMin = o.safeInt("walkMin", 6),
-                            destinationName = o.safeString("destinationName")
+                            destinationName = o.safeString("destinationName"),
+                            city = o.safeString("city").ifBlank { City.SAO_JOSE.key },
+                            routeColor = o.safeString("routeColor"),
+                            routeTextColor = o.safeString("routeTextColor")
                         )
                     )
                 }
@@ -56,6 +59,9 @@ class Store(context: Context) {
                     .put("stopLon", f.stopLon)
                     .put("walkMin", f.walkMin)
                     .put("destinationName", f.destinationName)
+                    .put("city", f.city)
+                    .put("routeColor", f.routeColor)
+                    .put("routeTextColor", f.routeTextColor)
             )
         }
         prefs.edit().putString(KEY_FAVORITES, arr.toString()).apply()
@@ -89,6 +95,10 @@ class Store(context: Context) {
         get() = prefs.getLong(KEY_LAST_AUTO_ALERT, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_AUTO_ALERT, value).apply()
 
+    var city: String
+        get() = prefs.getString(KEY_CITY, City.SAO_JOSE.key) ?: City.SAO_JOSE.key
+        set(value) = prefs.edit().putString(KEY_CITY, value).apply()
+
     fun widgetSnapshot(): String? = prefs.getString(KEY_WIDGET, null)
 
     fun saveWidgetSnapshot(json: String?) {
@@ -110,5 +120,6 @@ class Store(context: Context) {
         const val KEY_AUTO_ALERTS = "auto_alerts"
         const val KEY_LAST_AUTO_ALERT = "last_auto_alert"
         const val KEY_WIDGET = "widget_snapshot"
+        const val KEY_CITY = "city"
     }
 }

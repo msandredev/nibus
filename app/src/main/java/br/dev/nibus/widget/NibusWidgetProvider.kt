@@ -11,6 +11,9 @@ import android.widget.RemoteViews
 import br.dev.nibus.MainActivity
 import br.dev.nibus.R
 import br.dev.nibus.data.Store
+import br.dev.nibus.ui.Lime
+import br.dev.nibus.ui.parseHexColor
+import androidx.compose.ui.graphics.toArgb
 import br.dev.nibus.work.TransitScheduler
 
 class NibusWidgetProvider : AppWidgetProvider() {
@@ -64,6 +67,8 @@ class NibusWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_nibus)
             val hasData = rendered.line.isNotBlank()
+            val routeColor = parseHexColor(rendered.routeColor) ?: Lime
+            views.setInt(R.id.widget_color_bar, "setBackgroundColor", routeColor.toArgb())
             views.setTextViewText(R.id.widget_line, rendered.line)
             views.setViewVisibility(
                 R.id.widget_line,

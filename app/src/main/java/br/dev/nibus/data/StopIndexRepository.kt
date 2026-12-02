@@ -20,21 +20,21 @@ import java.util.concurrent.atomic.AtomicInteger
  * and caches the result. Subsequent searches are instant and offline.
  */
 object StopIndexRepository {
-    private const val FILE_NAME = "stop_index.tsv"
     private const val MAX_AGE_MS = 30L * 24L * 60L * 60L * 1000L
 
     suspend fun load(
         context: Context,
+        city: City,
         force: Boolean = false,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
     ): List<IndexedDirection> = withContext(Dispatchers.IO) {
-        val file = File(context.filesDir, FILE_NAME)
+        val file = File(context.filesDir, "stop_index_${city.key}.tsv")
         if (!force && file.exists()) {
             val cached = read(file)
             if (cached != null) return@withContext cached
         }
 
-        val routes = MobilibusApi.routes()
+        val routes = TransitApi.routes(context, city)
         val total = routes.size
         onProgress(0, total)
         val done = AtomicInteger(0)
@@ -45,7 +45,7 @@ object StopIndexRepository {
                 async {
                     semaphore.withPermit {
                         val directions = runCatching {
-                            MobilibusApi.directions(route.id)
+                            TransitApi.directions(context, city, route.id)
                         }.getOrNull()
                         val value = done.incrementAndGet()
                         onProgress(value, total)
@@ -67,7 +67,9 @@ object StopIndexRepository {
                             dir = direction.dir,
                             headsign = direction.headsign,
                             tripIds = direction.tripIds,
-                            stops = direction.stops
+                            stops = direction.stops,
+                            routeColor = route.color.orEmpty(),
+                            routeTextColor = route.textColor.orEmpty()
                         )
                     )
                 }
@@ -83,7 +85,7 @@ object StopIndexRepository {
     private fun read(file: File): List<IndexedDirection>? = try {
         file.bufferedReader().use { reader ->
             val header = reader.readLine() ?: return null
-            if (header != "NIBUS1") return null
+            if (header != "NIBUS2") return null
             val builtAt = reader.readLine()?.toLongOrNull() ?: return null
             if (System.currentTimeMillis() - builtAt > MAX_AGE_MS) return null
 
@@ -105,7 +107,9 @@ object StopIndexRepository {
                         dir = m[4].toIntOrNull() ?: 0,
                         headsign = m[5],
                         tripIds = tripIds,
-                        stops = stops
+                        stops = stops,
+                        routeColor = m.getOrNull(7).orEmpty(),
+                        routeTextColor = m.getOrNull(8).orEmpty()
                     )
                 )
             }
@@ -149,7 +153,7 @@ object StopIndexRepository {
 
     private fun write(file: File, directions: List<IndexedDirection>) {
         file.bufferedWriter().use { writer ->
-            writer.write("NIBUS1")
+            writer.write("NIBUS2")
             writer.newLine()
             writer.write(System.currentTimeMillis().toString())
             writer.newLine()
@@ -162,7 +166,9 @@ object StopIndexRepository {
                         escape(direction.routeName),
                         direction.dir.toString(),
                         escape(direction.headsign),
-                        direction.tripIds.joinToString(",")
+                        direction.tripIds.joinToString(","),
+                        escape(direction.routeColor),
+                        escape(direction.routeTextColor)
                     ).joinToString("|")
                 )
                 writer.newLine()

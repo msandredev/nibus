@@ -109,7 +109,7 @@ fun HomeScreen(
         ) {
             item {
                 HomeHeader(
-                    subtitle = state.active?.routeShort?.let { "Linha $it" } ?: "São José dos Pinhais",
+                    subtitle = state.active?.routeShort?.let { "Linha $it · ${state.city.label}" } ?: state.city.label,
                     onSettings = onSettings,
                     onRefresh = onRefresh,
                     refreshing = state.refreshing
@@ -124,6 +124,7 @@ fun HomeScreen(
                 item {
                     EmptyState(
                         loading = state.loadingRoutes,
+                        cityLabel = state.city.label,
                         onSetup = onSetup
                     )
                 }
@@ -306,7 +307,12 @@ private fun ActiveRouteCard(
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RouteNumber(favorite.routeShort)
+        val badgeBackground = routeBadgeBackground(favorite.routeColor)
+        RouteNumber(
+            favorite.routeShort,
+            background = badgeBackground,
+            contentColor = routeBadgeContent(badgeBackground, favorite.routeTextColor)
+        )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -567,6 +573,15 @@ private fun HeroCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val vehicle = next?.vehicleId
+                        if (!vehicle.isNullOrBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "veículo $vehicle",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Mint
+                            )
+                        }
                     }
 
                     if (state.missedNext && missedArrival != null) {
@@ -669,7 +684,7 @@ private fun MapPreview(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "MAPA AO VIVO",
+                text = if (state.city.realtime) "MAPA AO VIVO" else "MAPA · HORÁRIOS",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextMuted
             )
@@ -677,9 +692,13 @@ private fun MapPreview(
             PulsingDot(color = if (state.vehicles.isEmpty()) TextMuted else Mint)
             Spacer(Modifier.width(6.dp))
             Text(
-                text = if (state.vehicles.isEmpty()) "sem veículos" else "${state.vehicles.size} na linha",
+                text = when {
+                    !state.city.realtime -> "horário oficial"
+                    state.vehicles.isEmpty() -> "sem veículos"
+                    else -> "${state.vehicles.size} na linha"
+                },
                 style = MaterialTheme.typography.labelSmall,
-                color = if (state.vehicles.isEmpty()) TextMuted else Mint
+                color = if (state.city.realtime && state.vehicles.isNotEmpty()) Mint else TextMuted
             )
             Spacer(Modifier.width(8.dp))
             Text("→", color = Lime, style = MaterialTheme.typography.titleMedium)
@@ -689,6 +708,8 @@ private fun MapPreview(
             stops = state.direction?.stops.orEmpty(),
             selectedStop = favorite,
             routeShort = favorite.routeShort,
+            routeColor = favorite.routeColor,
+            routeTextColor = favorite.routeTextColor,
             shape = state.direction?.shape,
             userLat = state.userLat,
             userLon = state.userLon,
@@ -811,6 +832,7 @@ private fun DepartureRow(
 @Composable
 private fun EmptyState(
     loading: Boolean,
+    cityLabel: String,
     onSetup: () -> Unit
 ) {
     Column(
@@ -843,7 +865,7 @@ private fun EmptyState(
         Spacer(Modifier.height(6.dp))
         Text(
             text = if (loading) {
-                "Carregando as linhas de São José dos Pinhais…"
+                "Carregando as linhas de $cityLabel…"
             } else {
                 "Escolha a linha e a parada que você usa. O app mostra o ônibus no mapa e calcula a hora de sair."
             },

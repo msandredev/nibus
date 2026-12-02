@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -77,6 +78,8 @@ fun BusMap(
     stops: List<Stop>,
     selectedStop: Favorite?,
     routeShort: String,
+    routeColor: String? = null,
+    routeTextColor: String? = null,
     shape: String?,
     userLat: Double?,
     userLon: Double?,
@@ -147,10 +150,17 @@ fun BusMap(
             if (isSelected) points.add(GeoPoint(stop.lat, stop.lon))
         }
 
+        val markerBackground = parseHexColor(routeColor) ?: Lime
+        val markerContent = routeBadgeContent(markerBackground, routeTextColor)
         vehicles.forEach { vehicle ->
             val marker = Marker(map).apply {
                 position = GeoPoint(vehicle.lat, vehicle.lon)
-                icon = vehicleIcon(context, routeShort)
+                icon = vehicleIcon(
+                    context,
+                    routeShort,
+                    markerBackground.toArgb(),
+                    markerContent.toArgb()
+                )
                 setAnchor(0.5f, 1f)
                 title = "Veículo ${vehicle.id}"
                 snippet = vehicle.label ?: ""
@@ -235,12 +245,17 @@ private fun decodePolyline(encoded: String): List<GeoPoint> {
     return poly
 }
 
-private fun vehicleIcon(context: Context, label: String): BitmapDrawable {
+private fun vehicleIcon(
+    context: Context,
+    label: String,
+    backgroundColor: Int,
+    textColor: Int
+): BitmapDrawable {
     val size = 136
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.rgb(184, 255, 60)
+        color = backgroundColor
     }
     val body = android.graphics.RectF(8f, 8f, size - 8f, size - 46f)
     canvas.drawRoundRect(body, 30f, 30f, paint)
@@ -254,7 +269,7 @@ private fun vehicleIcon(context: Context, label: String): BitmapDrawable {
     canvas.drawPath(pointer, paint)
 
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.rgb(7, 17, 11)
+        color = textColor
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         textSize = if (label.length >= 3) 44f else 52f

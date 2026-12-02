@@ -1,5 +1,6 @@
 package br.dev.nibus.data
 
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -15,13 +16,17 @@ data class NextBusInfo(
  */
 object TransitService {
     suspend fun load(
+        context: Context,
         favorite: Favorite,
         walkMin: Int,
         bufferMin: Int
     ): NextBusInfo = withContext(Dispatchers.IO) {
-        val directions = MobilibusApi.directions(favorite.routeId)
+        val city = City.fromKey(favorite.city)
+        val directions = TransitApi.directions(context, city, favorite.routeId)
         val direction = directions.firstOrNull { it.dir == favorite.direction }
-        val all = MobilibusApi.departures(
+        val all = TransitApi.departures(
+            context = context,
+            city = city,
             stopId = favorite.stopId,
             routeId = favorite.routeId,
             routeShortName = favorite.routeShort

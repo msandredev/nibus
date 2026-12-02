@@ -124,7 +124,7 @@ fun SetupScreen(
                 },
                 subtitle = when (step) {
                     0 -> if (state.routes.isNotEmpty()) {
-                        "${state.routes.size} linhas de São José dos Pinhais"
+                        "${state.routes.size} linhas de ${state.city.label}"
                     } else {
                         "São José dos Pinhais"
                     }
@@ -281,7 +281,12 @@ private fun RouteRow(route: BusRoute, onClick: () -> Unit) {
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RouteNumber(route.shortName)
+        val badgeBackground = routeBadgeBackground(route.color)
+        RouteNumber(
+            route.shortName,
+            background = badgeBackground,
+            contentColor = routeBadgeContent(badgeBackground, route.textColor)
+        )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -318,7 +323,12 @@ private fun SelectedRouteRow(route: BusRoute) {
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RouteNumber(route.shortName)
+        val badgeBackground = routeBadgeBackground(route.color)
+        RouteNumber(
+            route.shortName,
+            background = badgeBackground,
+            contentColor = routeBadgeContent(badgeBackground, route.textColor)
+        )
         Spacer(Modifier.width(10.dp))
         Column {
             Text(

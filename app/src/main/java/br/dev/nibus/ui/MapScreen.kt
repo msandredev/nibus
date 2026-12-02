@@ -74,6 +74,8 @@ fun MapScreen(
             stops = state.direction?.stops.orEmpty(),
             selectedStop = favorite,
             routeShort = favorite.routeShort,
+            routeColor = favorite.routeColor,
+            routeTextColor = favorite.routeTextColor,
             shape = state.direction?.shape,
             userLat = state.userLat,
             userLon = state.userLon,
@@ -156,7 +158,11 @@ fun MapScreen(
                     }
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        text = "${state.vehicles.size} veículo(s) na linha · ${state.walkMin} min a pé",
+                        text = if (state.city.realtime) {
+                            "${state.vehicles.size} veículo(s) na linha · ${state.walkMin} min a pé"
+                        } else {
+                            "Horários oficiais · ${state.walkMin} min a pé"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextMuted
                     )
