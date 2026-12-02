@@ -53,6 +53,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import br.dev.nibus.PlanViewModel
+import br.dev.nibus.data.AddressResult
 import br.dev.nibus.data.City
 import br.dev.nibus.data.DestinationCandidate
 import br.dev.nibus.data.PlanOption
@@ -96,7 +97,9 @@ fun PlanScreen(
     }
 
     LaunchedEffect(city) {
-        vm.setCity(city)
+        if (state.query.isBlank() && state.selected == null) {
+            vm.setCity(city)
+        }
     }
 
     LaunchedEffect(userLat, userLon, overrideLat, overrideLon) {
@@ -119,6 +122,12 @@ fun PlanScreen(
         }
     }
 
+    LaunchedEffect(autoSelect, state.addresses, selected) {
+        if (autoSelect && selected == null && state.addresses.isNotEmpty()) {
+            vm.selectAddress(state.addresses.first())
+        }
+    }
+
     AppBackground {
         Column(
             modifier = Modifier
@@ -128,7 +137,7 @@ fun PlanScreen(
         ) {
             ScreenHeader(
                 title = "Para onde?",
-                subtitle = "Linhas que passam perto de você",
+                subtitle = "Linhas que passam perto de você · ${state.city.label}",
                 onBack = { onNavigate(Tab.Home) }
             )
 
@@ -138,7 +147,7 @@ fun PlanScreen(
             ) {
                 item {
                     if (state.loadingIndex) {
-                        IndexingCard(state.indexProgress, state.indexTotal, city.label)
+                        IndexingCard(state.indexProgress, state.indexTotal, state.city.label)
                     } else if (indexError != null) {
                         GlassCard {
                             Text(
@@ -172,7 +181,7 @@ fun PlanScreen(
                         SearchField(
                             value = state.query,
                             onValueChange = vm::setQuery,
-                            placeholder = "Terminal, rua ou bairro de destino"
+                            placeholder = "Endereço, terminal, rua ou bairro"
                         )
                     }
                 }
@@ -230,10 +239,50 @@ fun PlanScreen(
                 }
 
                 if (selected == null) {
-                    if (state.query.trim().length >= 2 && state.candidates.isEmpty() && !state.loadingIndex) {
+                    if (state.geocoding) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(
+                                    color = Lime,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(9.dp))
+                                Text(
+                                    "Buscando o endereço…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextMuted
+                                )
+                            }
+                        }
+                    }
+                    if (planError != null && state.addresses.isEmpty() && !state.geocoding) {
+                        item { ErrorBanner(planError) }
+                    }
+                    if (state.addresses.isNotEmpty()) {
+                        item {
+                            SectionHeader("ENDEREÇOS ENCONTRADOS")
+                        }
+                        items(state.addresses) { address ->
+                            AddressRow(address) { vm.selectAddress(address) }
+                        }
+                    }
+                    if (state.query.trim().length >= 2 &&
+                        state.candidates.isEmpty() &&
+                        state.addresses.isEmpty() &&
+                        !state.loadingIndex &&
+                        !state.geocoding &&
+                        planError == null
+                    ) {
                         item {
                             Text(
-                                "Nenhuma parada encontrada. Tente o nome do terminal, uma rua ou o bairro.",
+                                "Nenhuma parada ou endereço encontrado. Tente incluir a cidade ou o bairro.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextMuted,
                                 modifier = Modifier.padding(8.dp)
@@ -363,6 +412,58 @@ private fun IndexingCard(done: Int, total: Int, cityLabel: String) {
             "Isso é feito uma vez e fica salvo no aparelho.",
             style = MaterialTheme.typography.bodyMedium,
             color = TextMuted.copy(alpha = 0.7f)
+        )
+    }
+}
+
+@Composable
+private fun AddressRow(address: AddressResult, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(SurfaceDark)
+            .border(1.dp, Divider, RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Amber.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Rounded.Place,
+                null,
+                tint = Amber,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = address.shortName.ifBlank { address.displayName.substringBefore(',') },
+                style = MaterialTheme.typography.titleMedium,
+                color = TextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = address.displayName,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            Icons.Rounded.ChevronRight,
+            null,
+            tint = TextMuted,
+            modifier = Modifier.size(20.dp)
         )
     }
 }

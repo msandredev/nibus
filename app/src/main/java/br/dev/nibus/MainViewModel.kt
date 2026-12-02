@@ -51,6 +51,7 @@ data class UiState(
     val useLocation: Boolean = true,
     val autoAlerts: Boolean = false,
     val city: City = City.SAO_JOSE,
+    val urbsCode: String = "",
     val lastUpdated: Long? = null,
     val setupRoute: BusRoute? = null,
     val setupDirections: List<RouteDirection> = emptyList(),
@@ -92,6 +93,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val directionCache = mutableMapOf<Int, List<RouteDirection>>()
     private var lastAttempt = 0L
     private var city: City = City.fromKey(store.city)
+    private var autoCityApplied = false
 
     @Volatile
     private var foreground = true
@@ -104,15 +106,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshSec = store.refreshSec,
             useLocation = store.useLocation,
             autoAlerts = store.autoAlerts,
-            city = city
+            city = city,
+            urbsCode = store.urbsCode
         )
     )
     val state: kotlinx.coroutines.flow.StateFlow<UiState> = _state
 
     init {
-        val saved = store.favorites().filter { it.city == city.key }
+        val saved = store.favorites()
         val active = saved.firstOrNull { it.id == store.activeId } ?: saved.firstOrNull()
+        if (active != null) {
+            city = City.fromKey(active.city)
+            store.city = city.key
+        }
         _state.value = _state.value.copy(
+            city = city,
             favorites = saved,
             activeId = active?.id,
             active = active,
@@ -213,6 +221,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             active = updatedFavorite,
             favorites = favorites
         )
+        if (!autoCityApplied) {
+            autoCityApplied = true
+            if (_state.value.active == null) {
+                val detected = City.nearest(location.latitude, location.longitude)
+                if (detected != city) selectCity(detected)
+            }
+        }
     }
 
     fun setUseLocation(enabled: Boolean) {
@@ -222,6 +237,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             startLocationTracking()
             LocationUtils.lastKnown(getApplication())?.let { applyLocation(it) }
         }
+    }
+
+    fun setUrbsCode(value: String) {
+        store.urbsCode = value
+        _state.value = _state.value.copy(urbsCode = store.urbsCode)
+        if (_state.value.active != null) refresh()
     }
 
     fun setAutoAlerts(enabled: Boolean) {
@@ -253,15 +274,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadRoutes() {
+        val requestedCity = city
         viewModelScope.launch {
             try {
-                val routes = TransitApi.routes(getApplication(), city)
-                _state.value = _state.value.copy(routes = routes, loadingRoutes = false)
+                val routes = TransitApi.routes(getApplication(), requestedCity)
+                if (city == requestedCity) {
+                    _state.value = _state.value.copy(routes = routes, loadingRoutes = false)
+                }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    loadingRoutes = false,
-                    error = e.message ?: "Não foi possível carregar as linhas"
-                )
+                if (city == requestedCity) {
+                    _state.value = _state.value.copy(
+                        loadingRoutes = false,
+                        error = e.message ?: "Não foi possível carregar as linhas"
+                    )
+                }
             }
         }
     }
@@ -272,6 +298,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun activate(favorite: Favorite) {
+        val favoriteCity = City.fromKey(favorite.city)
+        val cityChanged = city != favoriteCity
+        if (cityChanged) {
+            city = favoriteCity
+            store.city = city.key
+            directionCache.clear()
+            loadRoutes()
+        }
         val s = _state.value
         val distance = if (s.userLat != null && s.userLon != null) {
             LocationUtils.distanceMeters(
@@ -284,6 +318,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             null
         }
         _state.value = s.copy(
+            city = city,
             active = favorite,
             activeId = favorite.id,
             departures = emptyList(),
@@ -349,7 +384,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val allVehicles = vehiclesResult.getOrNull().orEmpty()
             val vehicles = if (dir != null && dir.tripIds.isNotEmpty()) {
-                allVehicles.filter { it.tripId in dir.tripIds }
+                allVehicles.filter { it.tripId == 0L || it.tripId in dir.tripIds }
             } else {
                 allVehicles
             }
@@ -410,7 +445,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setActive(favorite: Favorite) {
-        if (favorite.city != city.key) return
         store.activeId = favorite.id
         activate(favorite)
     }
@@ -420,17 +454,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         store.city = newCity.key
         city = newCity
         directionCache.clear()
-        val favorites = store.favorites().filter { it.city == newCity.key }
-        val active = favorites.firstOrNull { it.id == store.activeId }
-            ?: favorites.firstOrNull()
-        store.activeId = active?.id
         _state.value = _state.value.copy(
             city = newCity,
             routes = emptyList(),
             loadingRoutes = true,
-            favorites = favorites,
-            activeId = active?.id,
-            active = active,
             direction = null,
             departures = emptyList(),
             vehicles = emptyList(),
@@ -441,12 +468,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             setupLoading = false,
             setupError = null
         )
-        AutoAlertScheduler.cancel(getApplication())
-        if (active != null) {
-            activate(active)
-        } else {
-            WidgetUpdater.publishEmpty(getApplication())
-        }
         loadRoutes()
         TransitScheduler.refreshNow(getApplication())
     }
@@ -617,8 +638,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun usePlanOption(option: PlanOption) {
         val s = _state.value
+        val optionCity = option.city
+        if (optionCity != city) {
+            city = optionCity
+            store.city = city.key
+            directionCache.clear()
+            loadRoutes()
+        }
         val existing = s.favorites.firstOrNull {
-            it.routeId == option.routeId &&
+            it.city == optionCity.key &&
+                it.routeId == option.routeId &&
                 it.direction == option.direction &&
                 it.stopId == option.originStop.id
         }
@@ -640,7 +669,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 option.destinationStop.title
             },
-            city = city.key,
+            city = option.city.key,
             routeColor = option.routeColor,
             routeTextColor = option.routeTextColor
         )
@@ -669,8 +698,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         activate(updated)
     }
     private fun persistCurrentFavorites(current: List<Favorite>) {
-        val others = store.favorites().filter { it.city != city.key }
-        store.saveFavorites(others + current)
+        store.saveFavorites(current)
     }
 
 }

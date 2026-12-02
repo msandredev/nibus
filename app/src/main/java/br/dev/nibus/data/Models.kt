@@ -56,7 +56,8 @@ data class Vehicle(
     val seq: Int?,
     val delay: Int?,
     val label: String?,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val line: String? = null
 )
 
 data class Departure(

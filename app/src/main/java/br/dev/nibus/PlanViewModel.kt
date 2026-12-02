@@ -3,6 +3,8 @@ package br.dev.nibus
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import br.dev.nibus.data.AddressGeocoder
+import br.dev.nibus.data.AddressResult
 import br.dev.nibus.data.City
 import br.dev.nibus.data.DestinationCandidate
 import br.dev.nibus.data.IndexedDirection
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.text.Normalizer
 
 data class PlanState(
@@ -40,18 +43,27 @@ data class PlanState(
     val loadingOptions: Boolean = false,
     val error: String? = null,
     val originLat: Double? = null,
-    val originLon: Double? = null
+    val originLon: Double? = null,
+    val city: City = City.SAO_JOSE,
+    val geocoding: Boolean = false,
+    val addresses: List<AddressResult> = emptyList()
 ) {
     val hasLocation: Boolean get() = originLat != null && originLon != null
 }
 
 class PlanViewModel(application: Application) : AndroidViewModel(application) {
-    private val _state = MutableStateFlow(PlanState())
+    private val _state = MutableStateFlow(
+        PlanState(city = City.fromKey(Store(application).city))
+    )
     val state: StateFlow<PlanState> = _state
 
     private var index: List<IndexedDirection> = emptyList()
+    private var searchEntries: List<SearchEntry> = emptyList()
     private var searchJob: Job? = null
+    private var geocodeJob: Job? = null
     private var loadJob: Job? = null
+    private var indexCity: City? = null
+    private var selectingAddress = false
     private var city: City = City.fromKey(Store(application).city)
 
     init {
@@ -64,7 +76,19 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         searchJob?.cancel()
         loadJob?.cancel()
         index = emptyList()
-        _state.value = PlanState()
+        searchEntries = emptyList()
+        indexCity = null
+        _state.value = _state.value.copy(
+            city = newCity,
+            query = "",
+            candidates = emptyList(),
+            selected = null,
+            options = emptyList(),
+            addresses = emptyList(),
+            geocoding = false,
+            error = null,
+            indexReady = false
+        )
         loadIndex(force = false)
     }
 
@@ -89,15 +113,19 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 index = loaded
+                indexCity = city
                 _state.value = _state.value.copy(
                     loadingIndex = false,
                     indexReady = true,
                     indexProgress = loaded.size,
                     indexTotal = loaded.size,
-                    indexError = null
+                    indexError = null,
+                    city = city
                 )
-                if (_state.value.query.length >= 2) {
-                    search(_state.value.query)
+                rebuildSearchEntries()
+                val q = _state.value.query
+                if (q.length >= 2 && !selectingAddress) {
+                    handleQuery(q)
                 }
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
@@ -111,8 +139,14 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
     fun retryIndex() = loadIndex(force = true)
 
     fun setQuery(query: String) {
-        _state.value = _state.value.copy(query = query)
+        _state.value = _state.value.copy(
+            query = query,
+            addresses = emptyList(),
+            geocoding = false
+        )
         searchJob?.cancel()
+        geocodeJob?.cancel()
+        geocodeJob = null
         if (query.trim().length < 2) {
             _state.value = _state.value.copy(
                 candidates = emptyList(),
@@ -123,9 +157,151 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         searchJob = viewModelScope.launch {
-            delay(280)
-            search(query)
+            delay(320)
+            handleQuery(query)
         }
+    }
+
+    private suspend fun handleQuery(query: String) {
+        _state.value = _state.value.copy(selected = null, options = emptyList(), error = null)
+        val localCount = searchLocal(query)
+        val wantsAddress = shouldGeocode(query, localCount)
+        if (wantsAddress && query.trim().length >= 4) {
+            startGeocode(query)
+        } else {
+            _state.value = _state.value.copy(addresses = emptyList(), geocoding = false)
+        }
+    }
+
+    private fun shouldGeocode(query: String, localCount: Int): Boolean {
+        val q = query.normalize()
+        return localCount == 0 ||
+            q.contains("curitiba") ||
+            q.contains("sao jose") ||
+            q.contains("são josé") ||
+            q.any { it.isDigit() }
+    }
+
+    private fun startGeocode(query: String) {
+        geocodeJob?.cancel()
+        geocodeJob = viewModelScope.launch {
+            delay(450)
+            geocode(query)
+        }
+    }
+
+    private suspend fun geocode(query: String) {
+        _state.value = _state.value.copy(geocoding = true, addresses = emptyList(), error = null)
+        val results = AddressGeocoder.search(query)
+        if (selectingAddress || _state.value.query != query) return
+        _state.value = _state.value.copy(
+            geocoding = false,
+            addresses = results,
+            error = if (results.isEmpty()) {
+                "Endereço não encontrado. Tente incluir a cidade ou o bairro."
+            } else {
+                null
+            }
+        )
+        if (results.size == 1) {
+            selectAddress(results.first())
+        }
+    }
+
+    fun selectAddress(address: AddressResult) {
+        val targetCity = AddressGeocoder.detectCity(address)
+        selectingAddress = true
+        searchJob?.cancel()
+        geocodeJob?.cancel()
+        geocodeJob = null
+        _state.value = _state.value.copy(
+            city = targetCity,
+            addresses = emptyList(),
+            geocoding = false,
+            selected = null,
+            options = emptyList(),
+            error = null
+        )
+        viewModelScope.launch {
+            try {
+                if (indexCity != targetCity) {
+                    city = targetCity
+                    _state.value = _state.value.copy(
+                        loadingIndex = true,
+                        indexProgress = 0,
+                        indexTotal = 0,
+                        city = targetCity
+                    )
+                    val loaded = StopIndexRepository.load(
+                        context = getApplication(),
+                        city = targetCity,
+                        force = false
+                    ) { done, total ->
+                        _state.value = _state.value.copy(
+                            indexProgress = done,
+                            indexTotal = total
+                        )
+                    }
+                    index = loaded
+                    indexCity = targetCity
+                    _state.value = _state.value.copy(
+                        loadingIndex = false,
+                        indexReady = true,
+                        indexProgress = loaded.size,
+                        indexTotal = loaded.size,
+                        city = targetCity
+                    )
+                    rebuildSearchEntries()
+                }
+                val candidate = withContext(Dispatchers.Default) { destinationNear(address) }
+                if (candidate == null) {
+                    _state.value = _state.value.copy(
+                        loadingIndex = false,
+                        error = "Não encontrei paradas de ônibus perto desse endereço."
+                    )
+                } else {
+                    select(candidate)
+                }
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    loadingIndex = false,
+                    error = e.message ?: "Não foi possível buscar esse endereço"
+                )
+            } finally {
+                selectingAddress = false
+            }
+        }
+    }
+
+    private fun destinationNear(address: AddressResult): DestinationCandidate? {
+        val nearby = index.asSequence()
+            .flatMap { it.stops }
+            .distinctBy { it.id }
+            .map { stop ->
+                stop to LocationUtils.distanceMeters(address.lat, address.lon, stop.lat, stop.lon)
+            }
+            .filter { it.second <= 1_200f }
+            .sortedBy { it.second }
+            .toList()
+        if (nearby.isEmpty()) return null
+
+        val nearest = nearby.first().first
+        val key = nearest.title.normalize()
+        val group = nearby.filter { it.first.title.normalize() == key }
+        val stopIds = group.map { it.first.id }.toSet()
+        val routes = index.filter { direction ->
+            direction.stops.any { it.id in stopIds }
+        }.map { it.routeShort }.distinct().sorted()
+
+        return DestinationCandidate(
+            stopId = nearest.id,
+            name = address.shortName.ifBlank { address.displayName.substringBefore(',') },
+            street = "parada ${nearest.title}",
+            lat = address.lat,
+            lon = address.lon,
+            routes = routes,
+            stopIds = stopIds.toList()
+        )
     }
 
     fun select(candidate: DestinationCandidate) {
@@ -163,35 +339,39 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun search(query: String) {
-        val q = query.normalize()
+    private suspend fun searchLocal(query: String): Int {
+        if (indexCity != city || searchEntries.isEmpty()) return 0
+        val q = fastSearchNormalize(query)
+        val matched = withContext(Dispatchers.Default) {
+            searchEntries.filter { entry ->
+                entry.title.contains(q) ||
+                    entry.street.contains(q) ||
+                    entry.seq == q
+            }
+        }
+        if (matched.isEmpty()) {
+            _state.value = _state.value.copy(candidates = emptyList())
+            return 0
+        }
+
         val grouped = LinkedHashMap<String, DestinationCandidate>()
         val routesByKey = HashMap<String, MutableSet<String>>()
         val stopsByKey = HashMap<String, MutableSet<Long>>()
 
-        for (direction in index) {
-            for (stop in direction.stops) {
-                if (!stop.title.normalize().contains(q) &&
-                    !stop.subtitle.normalize().contains(q) &&
-                    !stop.name.normalize().contains(q)
-                ) {
-                    continue
-                }
-                val key = stop.title.normalize()
-                routesByKey.getOrPut(key) { mutableSetOf() }.add(direction.routeShort)
-                stopsByKey.getOrPut(key) { mutableSetOf() }.add(stop.id)
-                val existing = grouped[key]
-                if (existing == null) {
-                    grouped[key] = DestinationCandidate(
-                        stopId = stop.id,
-                        name = stop.title,
-                        street = stop.subtitle,
-                        lat = stop.lat,
-                        lon = stop.lon,
-                        routes = emptyList(),
-                        stopIds = listOf(stop.id)
-                    )
-                }
+        for (entry in matched) {
+            val key = entry.title
+            routesByKey.getOrPut(key) { mutableSetOf() }.add(entry.direction.routeShort)
+            stopsByKey.getOrPut(key) { mutableSetOf() }.add(entry.stop.id)
+            if (!grouped.containsKey(key)) {
+                grouped[key] = DestinationCandidate(
+                    stopId = entry.stop.id,
+                    name = entry.stop.title,
+                    street = entry.stop.subtitle,
+                    lat = entry.stop.lat,
+                    lon = entry.stop.lon,
+                    routes = emptyList(),
+                    stopIds = listOf(entry.stop.id)
+                )
             }
         }
 
@@ -205,13 +385,59 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 .thenBy { it.name }
         ).take(15)
 
+        if (_state.value.query != query) return candidates.size
         _state.value = _state.value.copy(
             candidates = candidates,
             selected = null,
             options = emptyList(),
             error = null
         )
+        return candidates.size
     }
+
+    private suspend fun rebuildSearchEntries() {
+        searchEntries = withContext(Dispatchers.Default) {
+            index.flatMap { direction ->
+                direction.stops.map { stop ->
+                    SearchEntry(
+                        stop = stop,
+                        direction = direction,
+                        title = fastSearchNormalize(stop.title),
+                        street = fastSearchNormalize(stop.subtitle),
+                        seq = stop.seq.toString()
+                    )
+                }
+            }
+        }
+    }
+
+    private fun fastSearchNormalize(value: String): String {
+        val lower = value.lowercase()
+        val out = StringBuilder(lower.length)
+        for (ch in lower) {
+            out.append(
+                when (ch) {
+                    'á', 'à', 'â', 'ã', 'ä' -> 'a'
+                    'é', 'è', 'ê', 'ë' -> 'e'
+                    'í', 'ì', 'î', 'ï' -> 'i'
+                    'ó', 'ò', 'ô', 'õ', 'ö' -> 'o'
+                    'ú', 'ù', 'û', 'ü' -> 'u'
+                    'ç' -> 'c'
+                    'ñ' -> 'n'
+                    else -> ch
+                }
+            )
+        }
+        return out.toString()
+    }
+
+    private data class SearchEntry(
+        val stop: Stop,
+        val direction: IndexedDirection,
+        val title: String,
+        val street: String,
+        val seq: String
+    )
 
     private fun loadOptions(destination: DestinationCandidate, lat: Double, lon: Double) {
         viewModelScope.launch {
@@ -220,28 +446,30 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 val store = Store(getApplication())
                 val buffer = store.bufferMin
                 val now = System.currentTimeMillis()
-                val directCandidates = mutableListOf<OriginCandidate>()
-
-                for (direction in index) {
-                    val destinationStop = direction.stops.firstOrNull {
-                        it.id in destination.stopIds
-                    } ?: continue
-                    val origin = direction.stops
-                        .filter { it.seq < destinationStop.seq }
-                        .map { stop ->
-                            stop to LocationUtils.distanceMeters(lat, lon, stop.lat, stop.lon)
-                        }
-                        .filter { it.second <= 2_000f }
-                        .minByOrNull { it.second }
-                        ?: continue
-                    directCandidates.add(
-                        OriginCandidate(
-                            direction = direction,
-                            originStop = origin.first,
-                            distance = origin.second,
-                            destinationStop = destinationStop
+                val directCandidates = withContext(Dispatchers.Default) {
+                    val list = mutableListOf<OriginCandidate>()
+                    for (direction in index) {
+                        val destinationStop = direction.stops.firstOrNull {
+                            it.id in destination.stopIds
+                        } ?: continue
+                        val origin = direction.stops
+                            .filter { it.seq < destinationStop.seq }
+                            .map { stop ->
+                                stop to LocationUtils.distanceMeters(lat, lon, stop.lat, stop.lon)
+                            }
+                            .filter { it.second <= 2_000f }
+                            .minByOrNull { it.second }
+                            ?: continue
+                        list.add(
+                            OriginCandidate(
+                                direction = direction,
+                                originStop = origin.first,
+                                distance = origin.second,
+                                destinationStop = destinationStop
+                            )
                         )
-                    )
+                    }
+                    list
                 }
 
                 val semaphore = Semaphore(4)
@@ -305,6 +533,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         val allStops = index.flatMap { it.stops }.distinctBy { it.id }
         if (allStops.isEmpty()) return emptyList()
 
+        val candidates = withContext(Dispatchers.Default) {
         val directionsByStop = HashMap<Long, MutableList<IndexedDirection>>()
         for (direction in index) {
             for (stop in direction.stops) {
@@ -390,6 +619,8 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+        }
+        candidates
         }
 
         val selected = candidates.sortedBy { it.estimate }.take(limit)
@@ -479,6 +710,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             live = first.live,
             vehicleId = first.vehicleId,
             rideMinutes = candidate.ride1,
+            city = city,
             routeColor = candidate.leg1.routeColor,
             routeTextColor = candidate.leg1.routeTextColor,
             secondLeg = leg2,
@@ -536,6 +768,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             live = next.live,
             vehicleId = next.vehicleId,
             rideMinutes = ride,
+            city = city,
             routeColor = direction.routeColor,
             routeTextColor = direction.routeTextColor,
             arrivalTime = next.time + ride * 60_000L

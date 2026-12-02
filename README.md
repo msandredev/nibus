@@ -2,7 +2,7 @@
 
 **Seu ônibus, ao vivo.** App Android de transporte público em tempo real, feito para dizer **que horas você precisa sair de casa** — e **qual ônibus pega perto de você** para chegar ao seu destino.
 
-Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**.
+Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**. Você não precisa escolher cidade: digite um endereço, terminal ou bairro e o app descobre sozinho onde buscar as linhas.
 
 [![Download APK](https://img.shields.io/badge/Download-APK-B8FF3C?style=for-the-badge&logo=android&logoColor=07110B)](https://github.com/msandredev/nibus/releases/latest)
 
@@ -20,61 +20,67 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**.
 
 ## Funcionalidades
 
-- **Próximo ônibus que dá tempo de pegar**, com contagem regressiva.
-- Se o próximo já não for possível, o app avisa e mostra o seguinte.
+- **Destino primeiro**: digite um endereço, terminal, rua ou bairro. O app encontra as paradas próximas e mostra as linhas que passam perto de você e vão até lá.
+- **Sem escolher cidade**: a cidade é detectada pelo endereço e pela sua localização.
+- **Linhas diretas e com uma baldeação**, ordenadas pelo horário de chegada.
 - **Hora de sair** calculada com caminhada até o ponto + folga de segurança.
-- **“Para onde?”**: informe o destino e veja as linhas que passam perto de você e vão até lá.
-- **Rotas com uma baldeação** quando não há linha direta.
 - **Localização em tempo real**: recalcula a caminhada enquanto você se move e ordena as paradas mais próximas.
 - **Cor oficial da linha** nos badges, no mapa e nas opções — e **prefixo do veículo** quando disponível.
 - **Mapa ao vivo** com veículos, traçado da linha, paradas e sua localização.
 - **Widget na tela inicial** com o próximo ônibus e a hora de sair.
 - **Avisos automáticos** na hora de sair para o próximo ônibus que você consegue pegar.
 - **Alarme local** pontual, mesmo com o app fechado.
-- **Duas cidades**: São José dos Pinhais e Curitiba.
 - **Sem conta, sem anúncios e sem servidor próprio**.
 
-## Cidades atendidas
+## Cidades e tempo real
 
-| Cidade | Fonte | Situação |
+| Cidade | Fonte | Tempo real |
 | --- | --- | --- |
-| São José dos Pinhais (PR) | Bus2/Mobilibus | ✅ Tempo real |
-| Curitiba (PR) | GTFS oficial da URBS | ✅ Horários programados |
-| Outras cidades | — | 🔜 Planejado |
+| São José dos Pinhais (PR) | Bus2/Mobilibus | ✅ Sim |
+| Curitiba (PR) | GTFS oficial da URBS | ⚠️ Opcional com código URBS |
 
-### Por que Curitiba ainda não tem tempo real?
+### Curitiba: o que existe de tempo real
 
-A URBS fornece posições dos veículos por um web service que exige **login e código de acesso pessoais**, concedidos mediante solicitação (Lei de Acesso à Informação). Sem essa credencial, o Nibus usa o **GTFS público oficial** (`files.urbs.curitiba.pr.gov.br/google/google_transit.zip`) para paradas, linhas e horários.
+Pesquisei as alternativas disponíveis:
 
-O app já está estruturado para receber um provedor de tempo real da URBS quando houver uma credencial autorizada.
+- A **URBS** oferece posições dos veículos por um web service (`transporteservico.urbs.curitiba.pr.gov.br/getVeiculos.php`) que exige **login e código de acesso pessoais**, concedidos por solicitação via **Lei de Acesso à Informação**. As posições são atualizadas pelos ônibus a cada ~2 minutos.
+- **Não existe uma API pública sem autenticação** para Curitiba. Cittamobi, Moovit e Busão Curitiba exibem tempo real por acordos/credenciais próprias; não é apropriado raspar esses serviços.
+- O projeto open-source [`LucasStop/curitiba-bus-app`](https://github.com/LucasStop/curitiba-bus-app) usa um backend Supabase com o código da URBS como segredo — não é uma fonte pública reutilizável.
+
+Por isso o Nibus:
+
+1. Usa o **GTFS público da URBS** para linhas, paradas e horários programados.
+2. Permite, **opcionalmente**, colar um **código URBS pessoal** em *Ajustes → Curitiba · Tempo real* para mostrar os veículos no mapa, respeitando o limite de uma consulta a cada 2 minutos.
+3. Não faz scraping de Cittamobi/Moovit e não inclui código de terceiros.
 
 ## Baixar e instalar
 
 1. Abra a página de **[Releases](https://github.com/msandredev/nibus/releases/latest)**.
 2. Baixe o `Nibus-*.apk`.
-3. No Android, permita a instalação de apps de fontes desconhecidas para o navegador/gerenciador de arquivos.
+3. No Android, permita a instalação de apps de fontes desconhecidas.
 4. Instale e abra o Nibus.
 
 Requisitos: Android 8.0 (API 26) ou superior.
 
 ## Como usar
 
-1. Em **Ajustes → Cidade**, escolha São José dos Pinhais ou Curitiba.
-2. Toque em **“Escolher linha e parada”** para configurar seu trajeto fixo, ou use a aba **Destino** para descobrir uma linha.
-3. Permita a localização e informe sua folga de segurança.
-4. Ative os **avisos automáticos** ou toque em **“avisar”** para um alarme pontual.
-5. Adicione o **widget** pela tela inicial (Ajustes → Widget).
+1. Toque em **“Digitar um destino”**.
+2. Digite um endereço, terminal, rua ou bairro. Se houver mais de um endereço parecido, escolha o correto.
+3. O app detecta a cidade, busca as paradas próximas e mostra as opções.
+4. Toque em uma opção para acompanhar a primeira linha.
+5. Em **Ajustes**, permita a localização, configure a folga, os avisos automáticos e o widget.
 
 ### “Para onde?”
 
-Digite o nome de um terminal, rua ou bairro. O Nibus monta um índice local das paradas de todas as linhas na primeira vez (fica salvo no aparelho) e cruza:
+O Nibus combina:
 
+- geocodificação do endereço via **OpenStreetMap/Nominatim**;
+- um índice local de paradas de São José dos Pinhais e Curitiba;
 - paradas num raio de até 2 km da sua localização;
-- linhas que passam nessa parada **antes** do destino no mesmo sentido;
-- **uma baldeação** com até 350 m de caminhada entre os pontos;
-- previsão de chegada no ponto e tempo aproximado de viagem.
+- linhas que passam no ponto **antes** do destino no mesmo sentido;
+- **uma baldeação** com até 350 m de caminhada entre os pontos.
 
-O resultado mostra as opções ordenadas pelo horário de chegada, com a cor de cada linha. Ainda não há suporte a duas ou mais baldeações.
+O índice é montado na primeira utilização e fica salvo no aparelho. Em Curitiba, o GTFS (~9 MB) é baixado uma vez e renovado a cada 30 dias.
 
 ## Como compilar
 
@@ -96,7 +102,7 @@ APK de debug:
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Build de release assinado (keystore fora do repositório):
+Build de release assinado:
 
 ```bash
 cp keystore.properties.example keystore.properties
@@ -106,19 +112,21 @@ cp keystore.properties.example keystore.properties
 
 ## Fonte dos dados
 
-**São José dos Pinhais:** o app consome os mesmos endpoints públicos usados pelo site [bus2.mobilibus.com.br](https://bus2.mobilibus.com.br/pr/sao-jose-dos-pinhais), a plataforma por trás do app oficial VEM (projeto 898). Eles não são uma API oficial documentada e podem mudar sem aviso.
+**São José dos Pinhais:** endpoints públicos usados pelo site [bus2.mobilibus.com.br](https://bus2.mobilibus.com.br/pr/sao-jose-dos-pinhais), a plataforma por trás do app oficial VEM (projeto 898). Não é uma API oficial documentada e pode mudar sem aviso.
 
-**Curitiba:** o app baixa o GTFS público da URBS na primeira utilização (cerca de 9 MB), importa para um banco local e usa os horários programados. O feed é atualizado periodicamente e o app renova o cache a cada 30 dias.
+**Curitiba:** GTFS público da URBS em `files.urbs.curitiba.pr.gov.br/google/google_transit.zip`. O tempo real de veículos é opcional e usa o código pessoal do usuário.
+
+**Endereços:** busca via Nominatim/OpenStreetMap, limitada à região de Curitiba, com cache e limite de uma requisição por segundo. Nenhum endereço é enviado sem você iniciar a busca.
 
 O mapa usa o basemap escuro **Esri Dark Gray Canvas** (com atribuição) e não exige chave de API. Para redes com DNS quebrado (por exemplo, VPN com DNS próprio), o app resolve os hosts públicos por **DNS-over-HTTPS** como fallback.
 
-Este é um projeto pessoal e independente, não afiliado à prefeitura, à Viação São José, à URBS ou à Mobilibus.
+Projeto pessoal e independente, sem vínculo com a prefeitura, Viação São José, URBS ou Mobilibus.
 
 ## Estrutura
 
 ```
 app/src/main/java/br/dev/nibus/
-├── data/          # API, GTFS, envelope AES, modelos, índice e persistência
+├── data/          # APIs, GTFS, geocodificação, modelos, índice e persistência
 ├── notify/        # notificações, alarme manual, avisos automáticos e boot
 ├── ui/            # telas Compose, tema, cores das linhas e mapa osmdroid
 ├── util/          # localização em tempo real e cálculo de caminhada
@@ -132,17 +140,15 @@ app/src/main/java/br/dev/nibus/
 
 ## Limitações conhecidas
 
-- Curitiba usa horários programados; não há posição dos veículos em tempo real sem credencial da URBS.
-- O feed GTFS de Curitiba é importado na primeira utilização e pode ficar até 30 dias em cache.
-- São José dos Pinhais depende da disponibilidade do serviço Bus2/Mobilibus.
-- A busca de destino cobre linhas diretas e no máximo **uma baldeação**.
-- O alarme é agendado com a previsão do momento; se o ônibus atrasar, reabra o app para recalcular.
+- Curitiba usa horários programados; o tempo real só funciona com um código URBS pessoal.
+- A busca cobre linhas diretas e no máximo **uma baldeação**.
+- A geocodificação usa Nominatim; endereços muito novos ou rurais podem não ser encontrados.
+- O índice de paradas é montado na primeira utilização e pode levar alguns segundos.
+- Avisos em segundo plano podem atrasar em aparelhos com economia de bateria agressiva.
 - Em Android 12+, o alarme exato pode cair para um alarme inexato se a permissão não estiver disponível.
-- O Android pode atrasar avisos em segundo plano (principalmente em fabricantes com economia de bateria agressiva).
-- A busca por destino usa nomes de paradas/ruas do GTFS; não é um geocodificador de endereços livres.
 
 ## Licença
 
 © 2026 André Meira. Todos os direitos reservados. O repositório é público para consulta e download do app. Entre em contato antes de reutilizar o código ou publicar versões derivadas.
 
-Fontes e bibliotecas de terceiros mantêm suas próprias licenças: Bebas Neue (OFL), osmdroid (Apache 2.0), OkHttp (Apache 2.0), WorkManager (Apache 2.0), Esri/OpenStreetMap e URBS/GTFS (termos dos provedores).
+Fontes e bibliotecas de terceiros mantêm suas próprias licenças: Bebas Neue (OFL), osmdroid (Apache 2.0), OkHttp (Apache 2.0), WorkManager (Apache 2.0), Esri/OpenStreetMap, Nominatim e URBS/GTFS (termos dos provedores).

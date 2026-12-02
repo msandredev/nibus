@@ -99,6 +99,10 @@ class Store(context: Context) {
         get() = prefs.getString(KEY_CITY, City.SAO_JOSE.key) ?: City.SAO_JOSE.key
         set(value) = prefs.edit().putString(KEY_CITY, value).apply()
 
+    var urbsCode: String
+        get() = prefs.getString(KEY_URBS_CODE, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_URBS_CODE, value.trim()).apply()
+
     fun widgetSnapshot(): String? = prefs.getString(KEY_WIDGET, null)
 
     fun saveWidgetSnapshot(json: String?) {
@@ -121,5 +125,6 @@ class Store(context: Context) {
         const val KEY_LAST_AUTO_ALERT = "last_auto_alert"
         const val KEY_WIDGET = "widget_snapshot"
         const val KEY_CITY = "city"
+        const val KEY_URBS_CODE = "urbs_code"
     }
 }

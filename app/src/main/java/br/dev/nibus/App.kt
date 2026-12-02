@@ -175,7 +175,7 @@ fun App(vm: MainViewModel = viewModel()) {
             onLocation = vm::updateLocation,
             onUseLocation = vm::setUseLocation,
             onAutoAlerts = vm::setAutoAlerts,
-            onCity = vm::selectCity
+            onUrbsCode = vm::setUrbsCode
         )
     }
 }

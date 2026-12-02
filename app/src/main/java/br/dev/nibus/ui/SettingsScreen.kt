@@ -37,12 +37,18 @@ import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,7 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import br.dev.nibus.UiState
-import br.dev.nibus.data.City
 import br.dev.nibus.data.Favorite
 import br.dev.nibus.widget.NibusWidgetProvider
 
@@ -70,7 +75,7 @@ fun SettingsScreen(
     onLocation: () -> Boolean,
     onUseLocation: (Boolean) -> Unit,
     onAutoAlerts: (Boolean) -> Unit,
-    onCity: (City) -> Unit
+    onUrbsCode: (String) -> Unit
 ) {
     val context = LocalContext.current
     val locationGranted = ContextCompat.checkSelfPermission(
@@ -106,55 +111,6 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                item {
-                    SectionHeader("CIDADE")
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        City.entries.forEach { option ->
-                            val selected = state.city == option
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(
-                                        if (selected) Lime.copy(alpha = 0.12f)
-                                        else SurfaceDark
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (selected) Lime.copy(alpha = 0.45f) else Divider,
-                                        RoundedCornerShape(18.dp)
-                                    )
-                                    .clickable { onCity(option) }
-                                    .padding(14.dp)
-                            ) {
-                                Text(
-                                    option.label,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (selected) Lime else TextMain
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    if (option.realtime) "Tempo real" else "Horários oficiais",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMuted
-                                )
-                            }
-                        }
-                    }
-                    if (state.city == City.CURITIBA) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Curitiba usa o GTFS oficial da URBS. O tempo real dos veículos exige uma credencial pessoal da URBS; por enquanto o app trabalha com os horários programados.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextMuted.copy(alpha = 0.8f)
-                        )
-                    }
-                }
-
                 item {
                     SectionHeader("MINHAS LINHAS")
                     Spacer(Modifier.height(8.dp))
@@ -373,6 +329,71 @@ fun SettingsScreen(
                 }
 
                 item {
+                    SectionHeader("CURITIBA · TEMPO REAL (OPCIONAL)")
+                    Spacer(Modifier.height(8.dp))
+                    GlassCard {
+                        Text(
+                            "Se você tiver um código de acesso da URBS, cole aqui para ver os veículos no mapa.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMuted
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "A URBS fornece o código por solicitação (Lei de Acesso à Informação). O app consulta as posições no máximo a cada 2 minutos.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMuted.copy(alpha = 0.75f)
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        var code by remember(state.urbsCode) { mutableStateOf(state.urbsCode) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = code,
+                                onValueChange = { code = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                placeholder = {
+                                    Text(
+                                        "Código URBS",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = TextMuted
+                                    )
+                                },
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextMain),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Lime.copy(alpha = 0.6f),
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.08f),
+                                    focusedContainerColor = SurfaceDark,
+                                    unfocusedContainerColor = SurfaceDark,
+                                    cursorColor = Lime
+                                )
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Lime)
+                                    .clickable {
+                                        onUrbsCode(code)
+                                        Toast.makeText(
+                                            context,
+                                            if (code.isBlank()) "Código removido" else "Código salvo",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    "Salvar",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Ink
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
                     SectionHeader("WIDGET")
                     Spacer(Modifier.height(8.dp))
                     GlassCard(padding = 0.dp) {
@@ -582,7 +603,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     GlassCard {
                         Text(
-                            "Nibus 0.3",
+                            "Nibus 0.4",
                             style = MaterialTheme.typography.titleLarge,
                             color = TextMain
                         )

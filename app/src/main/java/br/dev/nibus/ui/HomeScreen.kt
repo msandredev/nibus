@@ -125,7 +125,8 @@ fun HomeScreen(
                     EmptyState(
                         loading = state.loadingRoutes,
                         cityLabel = state.city.label,
-                        onSetup = onSetup
+                        onSetup = onSetup,
+                        onPlan = onPlan
                     )
                 }
             } else {
@@ -833,7 +834,8 @@ private fun DepartureRow(
 private fun EmptyState(
     loading: Boolean,
     cityLabel: String,
-    onSetup: () -> Unit
+    onSetup: () -> Unit,
+    onPlan: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -858,7 +860,7 @@ private fun EmptyState(
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "Configure sua linha",
+            text = "Para onde você vai?",
             style = MaterialTheme.typography.headlineMedium,
             color = TextMain
         )
@@ -867,7 +869,7 @@ private fun EmptyState(
             text = if (loading) {
                 "Carregando as linhas de $cityLabel…"
             } else {
-                "Escolha a linha e a parada que você usa. O app mostra o ônibus no mapa e calcula a hora de sair."
+                "Digite um endereço, terminal ou bairro. O Nibus mostra as linhas que passam perto de você e vão até lá."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = TextMuted,
@@ -879,16 +881,26 @@ private fun EmptyState(
             modifier = Modifier
                 .clip(RoundedCornerShape(16.dp))
                 .background(Lime)
-                .clickable(enabled = !loading, onClick = onSetup)
+                .clickable(enabled = !loading, onClick = onPlan)
                 .padding(horizontal = 20.dp, vertical = 13.dp)
         ) {
             Text(
-                text = if (loading) "Aguarde…" else "Escolher linha e parada",
+                text = if (loading) "Aguarde…" else "Digitar um destino",
                 style = MaterialTheme.typography.titleMedium,
                 color = Ink,
                 fontWeight = FontWeight.Bold
             )
         }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "ou escolher uma linha e parada fixa",
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextMuted,
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = !loading, onClick = onSetup)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        )
     }
 }
 

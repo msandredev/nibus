@@ -60,6 +60,7 @@ data class PlanOption(
     val live: Boolean,
     val rideMinutes: Int,
     val vehicleId: String? = null,
+    val city: City = City.SAO_JOSE,
     val routeColor: String = "",
     val routeTextColor: String = "",
     val secondLeg: PlanLeg? = null,

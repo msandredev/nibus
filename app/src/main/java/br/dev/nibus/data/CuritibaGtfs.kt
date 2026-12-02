@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -225,8 +226,65 @@ object CuritibaGtfs {
         }
     }
 
+    private var urbsCacheAt = 0L
+    private var urbsCache: List<Vehicle> = emptyList()
+
     suspend fun vehicles(context: Context, routeShortName: String): List<Vehicle> =
-        emptyList()
+        withContext(Dispatchers.IO) {
+            val code = Store(context).urbsCode.trim()
+            if (code.isBlank()) return@withContext emptyList()
+            val now = System.currentTimeMillis()
+            if (now - urbsCacheAt >= 110_000L) {
+                urbsCache = fetchUrbsVehicles(code, now)
+                urbsCacheAt = now
+            }
+            urbsCache.filter { it.line == routeShortName.trim() }
+        }
+
+    private fun fetchUrbsVehicles(code: String, now: Long): List<Vehicle> {
+        val url = "https://transporteservico.urbs.curitiba.pr.gov.br/getVeiculos.php" +
+            "?c=" + java.net.URLEncoder.encode(code, "UTF-8")
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Nibus/0.4 (Android)")
+            .build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return emptyList()
+                val root = JSONObject(response.body?.string().orEmpty())
+                val result = mutableListOf<Vehicle>()
+                val keys = root.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val item = root.optJSONObject(key) ?: continue
+                    val line = item.optString("CODIGOLINHA").trim()
+                    if (line.isBlank() || line == "REC") continue
+                    val refresh = item.optString("REFRESH").trim()
+                    if (refresh.isBlank()) continue
+                    val lat = item.optString("LAT").toDoubleOrNull() ?: continue
+                    val lon = item.optString("LON").toDoubleOrNull() ?: continue
+                    if (lat !in -25.95..-25.10 || lon !in -49.65..-48.90) continue
+                    result.add(
+                        Vehicle(
+                            id = item.optString("COD").trim().ifBlank { key },
+                            lat = lat,
+                            lon = lon,
+                            bearing = 0f,
+                            tripId = 0L,
+                            seq = null,
+                            delay = null,
+                            label = item.optString("SENT").ifBlank { null },
+                            updatedAt = now,
+                            line = line
+                        )
+                    )
+                }
+                result
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
 
     private fun open(context: Context): SQLiteDatabase =
         SQLiteDatabase.openDatabase(

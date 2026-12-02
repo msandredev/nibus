@@ -15,7 +15,7 @@ class TransitWorker(
 
     override suspend fun doWork(): Result {
         val store = Store(applicationContext)
-        val favorite = store.activeFavorite()?.takeIf { it.city == store.city }
+        val favorite = store.activeFavorite()
         if (favorite == null) {
             WidgetUpdater.publishEmpty(applicationContext)
             AutoAlertScheduler.cancel(applicationContext)
