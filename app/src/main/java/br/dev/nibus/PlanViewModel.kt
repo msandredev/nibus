@@ -203,7 +203,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 null
             }
         )
-        if (results.size == 1) {
+        if (results.isNotEmpty()) {
             selectAddress(results.first())
         }
     }
@@ -216,7 +216,6 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         geocodeJob = null
         _state.value = _state.value.copy(
             city = targetCity,
-            addresses = emptyList(),
             geocoding = false,
             selected = null,
             options = emptyList(),

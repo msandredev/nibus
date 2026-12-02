@@ -65,8 +65,8 @@ Requisitos: Android 8.0 (API 26) ou superior.
 ## Como usar
 
 1. Toque em **“Digitar um destino”**.
-2. Digite um endereço, terminal, rua ou bairro. Se houver mais de um endereço parecido, escolha o correto.
-3. O app detecta a cidade, busca as paradas próximas e mostra as opções.
+2. Digite um endereço, terminal, rua ou bairro. O primeiro resultado é selecionado automaticamente; use **“trocar”** para ver outras opções.
+3. O app detecta a cidade, busca as paradas próximas e mostra as linhas disponíveis.
 4. Toque em uma opção para acompanhar a primeira linha.
 5. Em **Ajustes**, permita a localização, configure a folga, os avisos automáticos e o widget.
 
