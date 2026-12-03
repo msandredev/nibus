@@ -131,7 +131,6 @@ fun App(vm: MainViewModel = viewModel()) {
     val navigate: (Tab) -> Unit = { tab ->
         screen = when (tab) {
             Tab.Home -> Screen.Home
-            Tab.Plan -> Screen.Plan
             Tab.Map -> Screen.Map
             Tab.Settings -> Screen.Settings
         }

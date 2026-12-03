@@ -21,6 +21,7 @@ import br.dev.nibus.data.Store
 import br.dev.nibus.data.StopIndexRepository
 import br.dev.nibus.data.Stop
 import br.dev.nibus.data.TransitApi
+import br.dev.nibus.data.TimeUtils
 import br.dev.nibus.util.LocationUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,6 +37,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.text.Normalizer
 
+enum class PlanTimeMode { NOW, DEPART, ARRIVE }
+
 data class PlanState(
     val loadingIndex: Boolean = false,
     val indexProgress: Int = 0,
@@ -50,6 +53,11 @@ data class PlanState(
     val error: String? = null,
     val originLat: Double? = null,
     val originLon: Double? = null,
+    val originLabel: String = "Minha localização",
+    val originCustom: Boolean = false,
+    val timeMode: PlanTimeMode = PlanTimeMode.NOW,
+    val planAt: Long? = null,
+    val timeNote: String? = null,
     val city: City = City.SAO_JOSE,
     val geocoding: Boolean = false,
     val addresses: List<AddressResult> = emptyList()
@@ -304,10 +312,80 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setOrigin(lat: Double, lon: Double) {
         val s = _state.value
+        if (s.originCustom) return
         if (s.originLat == lat && s.originLon == lon) return
-        _state.value = s.copy(originLat = lat, originLon = lon)
+        _state.value = s.copy(
+            originLat = lat,
+            originLon = lon,
+            originLabel = "Minha localização",
+            originCustom = false
+        )
         val selected = _state.value.selected
         if (selected != null) {
+            loadOptions(selected, lat, lon)
+        }
+    }
+
+    fun useCurrentLocation(lat: Double, lon: Double) {
+        val s = _state.value
+        _state.value = s.copy(
+            originLat = lat,
+            originLon = lon,
+            originLabel = "Minha localização",
+            originCustom = false,
+            error = null
+        )
+        val selected = _state.value.selected
+        if (selected != null) loadOptions(selected, lat, lon)
+    }
+
+    fun setOriginAddress(address: AddressResult) {
+        val s = _state.value
+        _state.value = s.copy(
+            originLat = address.lat,
+            originLon = address.lon,
+            originLabel = address.shortName.ifBlank {
+                address.displayName.substringBefore(',')
+            },
+            originCustom = true,
+            error = null
+        )
+        val selected = _state.value.selected
+        if (selected != null) loadOptions(selected, address.lat, address.lon)
+    }
+
+    fun swapOriginDestination() {
+        val s = _state.value
+        val destination = s.selected ?: return
+        val oldOriginLabel = s.originLabel
+        _state.value = s.copy(
+            originLat = destination.lat,
+            originLon = destination.lon,
+            originLabel = destination.label,
+            originCustom = true,
+            selected = null,
+            options = emptyList(),
+            query = oldOriginLabel,
+            candidates = emptyList(),
+            addresses = emptyList(),
+            error = null,
+            timeNote = null
+        )
+        setQuery(oldOriginLabel)
+    }
+
+    fun setTimeMode(mode: PlanTimeMode, at: Long?) {
+        val s = _state.value
+        _state.value = s.copy(
+            timeMode = mode,
+            planAt = if (mode == PlanTimeMode.NOW) null else at,
+            timeNote = null,
+            error = null
+        )
+        val selected = s.selected
+        val lat = s.originLat
+        val lon = s.originLon
+        if (selected != null && lat != null && lon != null) {
             loadOptions(selected, lat, lon)
         }
     }
@@ -419,7 +497,13 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val store = Store(getApplication())
                 val buffer = store.bufferMin
-                val now = System.currentTimeMillis()
+                val wallNow = System.currentTimeMillis()
+                val target = _state.value.planAt
+                val now = when (_state.value.timeMode) {
+                    PlanTimeMode.NOW -> wallNow
+                    PlanTimeMode.DEPART -> target ?: wallNow
+                    PlanTimeMode.ARRIVE -> (target ?: wallNow) - 4L * 60L * 60L * 1000L
+                }
                 val originCity = withContext(Dispatchers.Default) {
                     nearestIndexedCity(lat, lon)
                 }
@@ -486,16 +570,31 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                     emptyList()
                 }
 
-                val options = (directOptions + transferOptions + crossCityOptions)
+                var options = (directOptions + transferOptions + crossCityOptions)
                     .sortedWith(
                         compareBy<PlanOption> { it.arrivalTime ?: Long.MAX_VALUE }
                             .thenBy { if (it.thirdLeg != null) 2 else if (it.secondLeg != null) 1 else 0 }
                     )
                     .take(15)
+                var timeNote: String? = null
+                if (_state.value.timeMode == PlanTimeMode.ARRIVE && target != null) {
+                    val deadline = target + 2L * 60L * 1000L
+                    val before = options.filter {
+                        it.arrivalTime != null && it.arrivalTime <= deadline
+                    }
+                    if (before.isNotEmpty()) {
+                        options = before
+                    } else if (options.isNotEmpty()) {
+                        timeNote = "Nenhuma opção chega até " +
+                            TimeUtils.formatTime(target) +
+                            "; mostrando as mais próximas."
+                    }
+                }
 
                 _state.value = _state.value.copy(
                     loadingOptions = false,
                     options = options,
+                    timeNote = timeNote,
                     error = if (options.isEmpty()) {
                         if (destination.nearbyStops.isNotEmpty()) {
                             null

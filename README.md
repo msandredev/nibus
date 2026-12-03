@@ -29,6 +29,10 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**,
 - **Hora de sair** calculada com caminhada até o ponto + folga de segurança.
 - **Localização em tempo real**: recalcula a caminhada enquanto você se move e ordena as paradas mais próximas.
 - **Busca com sugestões**: ao digitar na Início, o app já sugere endereços, números e lugares comerciais/públicos (shopping, terminal, hospital etc.) para você escolher direto.
+- **Origem e destino editáveis**: escolha a origem (localização atual ou endereço/lugar) e o destino; é possível inverter os dois.
+- **Horários de viagem**: planeje com **Agora**, **Partir às** ou **Chegar até**, incluindo o dia seguinte quando necessário.
+- **Rotas e Acompanhar**: a sheet de rotas fica compacta; a linha do tempo só aparece no modo **Acompanhar**, deixando o mapa grande.
+- **Mapa limpo**: no modo Rotas aparece só a rota escolhida, com caminhadas tracejadas; os outros veículos ficam no mapa de Linhas/Acompanhar.
 - **Mapa ao vivo na tela inicial**: mapa grande com todos os veículos da cidade, com filtro por linha.
 - **Toque em um ônibus**: veja a linha, o trajeto, o sentido e os próximos horários no ponto para decidir se pega agora ou espera outro.
 - **Opções de rota no mapa**: depois de escolher o endereço, o mapa ocupa quase a tela inteira e desenha cada linha da rota na sua cor. A opção escolhida fica destacada e as outras aparecem mais suaves para comparar. As linhas urbanas de Curitiba usam o traçado oficial do GTFS (`shapes.txt`), e as metropolitanas usam o traçado da rede Metrocard; ao trocar de rota, o mapa anima o zoom para caber o percurso na tela.
@@ -90,13 +94,14 @@ Requisitos: Android 8.0 (API 26) ou superior.
 
 ## Como usar
 
-1. Digite o destino na busca da **Início** ou toque em **“Digitar um destino”**.
-2. Digite uma rua, número, bairro, terminal ou nome de um lugar (shopping, hospital, praça…). O app sugere endereços e pontos de interesse; escolha o local exato.
-3. O app detecta a cidade e abre o mapa com as opções de rota desenhadas. Use os botões **Rota 1, Rota 2…** para comparar.
-4. Deslize a **linha do tempo** para ver o ônibus percorrendo a rota; toque em play para acompanhar automaticamente.
-5. Use **“Ver veículos”** para ver os veículos daquela linha em tempo real, ou toque na opção para acompanhar a primeira linha. Se o destino estiver na outra cidade, a opção inclui uma linha metropolitana (**E21, E11, E12 ou E32**).
-6. No mapa, toque em uma linha para mostrar somente os veículos dela. Toque em um ônibus para ver o trajeto e os próximos horários no ponto.
-7. Localização e notificações são pedidas na primeira abertura. Em **Ajustes**, configure a folga, os avisos automáticos e o widget.
+1. Digite o destino na busca da **Início** ou abra o fluxo de destino.
+2. Ajuste a **Origem** (padrão: minha localização) e digite uma rua, número, bairro, terminal ou lugar. O app sugere endereços e pontos de interesse; escolha o local exato.
+3. Escolha **Agora**, **Partir às** ou **Chegar até** para planejar o horário.
+4. O app detecta a cidade e abre o mapa com as opções de rota desenhadas. Use os botões **Rota 1, Rota 2…** para comparar.
+5. Toque em **Iniciar** para abrir o modo **Acompanhar**, com a linha do tempo fina; deslize ou use play para percorrer a rota.
+6. Use **“Veículos”** para ver os veículos daquela linha em tempo real, ou toque na opção para acompanhar a primeira linha. Se o destino estiver na outra cidade, a opção inclui uma linha metropolitana (**E21, E11, E12 ou E32**).
+7. No mapa de Linhas, toque em uma linha para mostrar somente os veículos dela. Toque em um ônibus para ver o trajeto e os próximos horários no ponto.
+8. Localização e notificações são pedidas na primeira abertura. Em **Ajustes**, configure a folga, os avisos automáticos e o widget.
 
 ### “Para onde?”
 

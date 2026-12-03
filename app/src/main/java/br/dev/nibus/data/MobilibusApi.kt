@@ -27,6 +27,14 @@ object MobilibusApi {
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
+    private val timetableCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<Int, JSONArray>(8, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<Int, JSONArray>?
+            ): Boolean = size > 8
+        }
+    )
+
     private suspend fun post(endpoint: String, payload: JSONObject): JSONArray =
         withContext(Dispatchers.IO) {
             val body = JSONObject().put("data", Envelope.encrypt(payload.toString()))
@@ -101,6 +109,7 @@ object MobilibusApi {
                 .put("date", JSONObject.NULL)
                 .put("serviceIds", JSONObject.NULL)
         )
+        timetableCache[routeId] = arr
         val trips = buildList {
             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { add(it) }
         }
@@ -298,6 +307,56 @@ object MobilibusApi {
                 tripIds = group.mapNotNull { it.safeLongOrNull("tid") }.toSet()
             )
         }.filterNotNull().sortedBy { it.dir }
+    }
+
+    suspend fun scheduledDepartures(
+        routeId: Int,
+        stopId: Long,
+        after: Long
+    ): List<Departure> {
+        val arr = timetableCache[routeId] ?: post(
+            "get-timetable",
+            JSONObject()
+                .put("routeId", routeId)
+                .put("date", JSONObject.NULL)
+                .put("serviceIds", JSONObject.NULL)
+        ).also { timetableCache[routeId] = it }
+        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = after }
+        val year = calendar.get(java.util.Calendar.YEAR)
+        val month = calendar.get(java.util.Calendar.MONTH)
+        val day = calendar.get(java.util.Calendar.DAY_OF_MONTH)
+        val result = mutableListOf<Departure>()
+        for (i in 0 until arr.length()) {
+            val trip = arr.optJSONObject(i) ?: continue
+            val stops = trip.optJSONArray("stops") ?: continue
+            for (j in 0 until stops.length()) {
+                val stop = stops.optJSONObject(j) ?: continue
+                if (stop.safeLong("sid") != stopId) continue
+                val timeText = stop.safeString("dt")
+                val parts = timeText.split(":")
+                if (parts.size < 2) continue
+                val hour = parts[0].toIntOrNull() ?: continue
+                val minute = parts[1].toIntOrNull() ?: continue
+                val departure = java.util.Calendar.getInstance().apply {
+                    set(year, month, day, hour, minute, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                if (departure < after) continue
+                val tripId = trip.safeLong("tid")
+                result.add(
+                    Departure(
+                        id = "sched-$tripId-$stopId-$departure",
+                        tripId = tripId,
+                        time = departure,
+                        scheduledTime = departure,
+                        stopSequence = stop.safeInt("seq", j + 1),
+                        vehicleId = null,
+                        live = false
+                    )
+                )
+            }
+        }
+        return result.sortedBy { it.time }.take(60)
     }
 
     suspend fun departures(

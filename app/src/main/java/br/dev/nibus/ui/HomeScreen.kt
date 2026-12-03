@@ -307,7 +307,6 @@ fun HomeScreen(
             onSelect = { tab ->
                 when (tab) {
                     Tab.Home -> Unit
-                    Tab.Plan -> onPlan()
                     Tab.Map -> onMap()
                     Tab.Settings -> onSettings()
                 }

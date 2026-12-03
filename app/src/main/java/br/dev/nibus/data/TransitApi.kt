@@ -47,8 +47,14 @@ object TransitApi {
         routeShortName: String,
         after: Long = System.currentTimeMillis()
     ): List<Departure> = when (city) {
-        City.SAO_JOSE -> MobilibusApi.departures(stopId, routeId, routeShortName)
-            .filter { it.time >= after - 45_000L }
+        City.SAO_JOSE -> if (
+            kotlin.math.abs(after - System.currentTimeMillis()) > 120_000L
+        ) {
+            MobilibusApi.scheduledDepartures(routeId, stopId, after)
+        } else {
+            MobilibusApi.departures(stopId, routeId, routeShortName)
+                .filter { it.time >= after - 45_000L }
+        }
         City.CURITIBA -> CuritibaGtfs.departures(
             context,
             stopId,

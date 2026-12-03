@@ -286,8 +286,7 @@ fun ErrorBanner(message: String, onRetry: (() -> Unit)? = null) {
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Home("Início", Icons.Rounded.Home),
-    Plan("Destino", Icons.Rounded.AltRoute),
-    Map("Mapa", Icons.Rounded.Map),
+    Map("Linhas", Icons.Rounded.Map),
     Settings("Ajustes", Icons.Rounded.Tune)
 }
 

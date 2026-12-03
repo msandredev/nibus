@@ -428,7 +428,7 @@ private fun timelineBusIcon(
     backgroundColor: Int,
     textColor: Int
 ): BitmapDrawable {
-    val width = 240
+    val width = 280
     val height = 160
     val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
@@ -460,7 +460,7 @@ private fun timelineBusIcon(
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
             textSize = 24f
         }
-        val short = if (name.length > 22) name.take(21) + "…" else name
+        val short = if (name.length > 24) name.take(23) + "…" else name
         canvas.drawText(short, width / 2f, 90f, namePaint)
     }
     val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {

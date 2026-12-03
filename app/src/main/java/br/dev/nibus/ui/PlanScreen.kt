@@ -1,6 +1,7 @@
 package br.dev.nibus.ui
 
 import android.Manifest
+import android.app.TimePickerDialog
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -50,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,11 +72,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
+import java.util.Calendar
+import br.dev.nibus.PlanTimeMode
 import br.dev.nibus.PlanViewModel
+import br.dev.nibus.data.AddressGeocoder
 import br.dev.nibus.data.AddressResult
 import br.dev.nibus.data.DestinationCandidate
 import br.dev.nibus.data.MetropolitanBridge
@@ -81,6 +89,13 @@ import br.dev.nibus.data.PlanOption
 import br.dev.nibus.data.Stop
 import br.dev.nibus.util.LocationUtils
 import br.dev.nibus.data.TimeUtils
+
+private fun sameDay(a: Long, b: Long): Boolean {
+    val ca = Calendar.getInstance().apply { timeInMillis = a }
+    val cb = Calendar.getInstance().apply { timeInMillis = b }
+    return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) &&
+        ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
+}
 
 @Composable
 fun PlanScreen(
@@ -106,6 +121,42 @@ fun PlanScreen(
     LaunchedEffect(state.options) { previewIndex = 0 }
     val planError = state.error
     val context = LocalContext.current
+    var showOriginDialog by androidx.compose.runtime.remember { mutableStateOf(false) }
+    fun pickTime(mode: PlanTimeMode) {
+        val current = Calendar.getInstance().apply {
+            state.planAt?.let { timeInMillis = it }
+        }
+        TimePickerDialog(
+            context,
+            { _, hour, minute ->
+                val picked = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, hour)
+                    set(Calendar.MINUTE, minute)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                if (picked.timeInMillis <= System.currentTimeMillis()) {
+                    picked.add(Calendar.DAY_OF_MONTH, 1)
+                }
+                vm.setTimeMode(mode, picked.timeInMillis)
+            },
+            current.get(Calendar.HOUR_OF_DAY),
+            current.get(Calendar.MINUTE),
+            true
+        ).show()
+    }
+    val dayPrefix = state.planAt?.let {
+        if (!sameDay(it, System.currentTimeMillis())) "amanhã " else ""
+    } ?: ""
+    val timeLabel = when (state.timeMode) {
+        PlanTimeMode.NOW -> "Agora"
+        PlanTimeMode.DEPART -> state.planAt?.let {
+            "Partir ${dayPrefix}às ${TimeUtils.formatTime(it)}"
+        } ?: "Partir"
+        PlanTimeMode.ARRIVE -> state.planAt?.let {
+            "Chegar ${dayPrefix}até ${TimeUtils.formatTime(it)}"
+        } ?: "Chegar"
+    }
     val locationGranted = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.ACCESS_FINE_LOCATION
@@ -162,6 +213,9 @@ fun PlanScreen(
         PlanMapScreen(
             destination = selected,
             options = state.options,
+            originLabel = state.originLabel,
+            timeLabel = timeLabel,
+            timeNote = state.timeNote,
             onBack = { vm.clearDestination() },
             onUse = onUse,
             onMapOption = onMapOption,
@@ -221,10 +275,25 @@ fun PlanScreen(
                             }
                         }
                     } else {
+                        OriginSelector(
+                            originLabel = state.originLabel,
+                            canSwap = state.selected != null && state.originCustom,
+                            onEdit = { showOriginDialog = true },
+                            onSwap = { vm.swapOriginDestination() }
+                        )
+                        Spacer(Modifier.height(8.dp))
                         SearchField(
                             value = state.query,
                             onValueChange = vm::setQuery,
-                            placeholder = "Endereço, terminal, rua ou bairro"
+                            placeholder = "Destino: endereço, lugar ou terminal"
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        TimeModeRow(
+                            mode = state.timeMode,
+                            timeLabel = timeLabel,
+                            onNow = { vm.setTimeMode(PlanTimeMode.NOW, null) },
+                            onDepart = { pickTime(PlanTimeMode.DEPART) },
+                            onArrive = { pickTime(PlanTimeMode.ARRIVE) }
                         )
                     }
                 }
@@ -381,6 +450,20 @@ fun PlanScreen(
                             )
                         }
                     }
+                    if (state.timeNote != null) {
+                        item {
+                            Text(
+                                state.timeNote.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Amber,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Amber.copy(alpha = 0.10f))
+                                    .padding(12.dp)
+                            )
+                        }
+                    }
                     if (state.loadingOptions) {
                         item {
                             Row(
@@ -428,13 +511,6 @@ fun PlanScreen(
             }
         }
 
-        BottomBar(
-            current = Tab.Plan,
-            onSelect = onNavigate,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 10.dp)
-        )
     }
 }
 
@@ -586,12 +662,253 @@ private fun DestinationRow(candidate: DestinationCandidate, onClick: () -> Unit)
     }
 }
 
+@Composable
+private fun OriginSelector(
+    originLabel: String,
+    canSwap: Boolean,
+    onEdit: () -> Unit,
+    onSwap: () -> Unit
+) {
+    GlassCard(padding = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Rounded.MyLocation,
+                contentDescription = null,
+                tint = Lime,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "ORIGEM",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+                Text(
+                    originLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextMain,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (canSwap) {
+                Icon(
+                    Icons.Rounded.SwapVert,
+                    contentDescription = "Inverter origem e destino",
+                    tint = TextMuted,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clickable(onClick = onSwap)
+                )
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                "alterar",
+                style = MaterialTheme.typography.labelSmall,
+                color = Lime,
+                modifier = Modifier
+                    .clickable(onClick = onEdit)
+                    .padding(6.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimeModeRow(
+    mode: PlanTimeMode,
+    timeLabel: String,
+    onNow: () -> Unit,
+    onDepart: () -> Unit,
+    onArrive: () -> Unit
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TimeChip("Agora", mode == PlanTimeMode.NOW, onNow, Modifier.weight(1f))
+            TimeChip("Partir", mode == PlanTimeMode.DEPART, onDepart, Modifier.weight(1f))
+            TimeChip("Chegar", mode == PlanTimeMode.ARRIVE, onArrive, Modifier.weight(1f))
+        }
+        if (mode != PlanTimeMode.NOW) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                timeLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = Mint
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimeChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) Lime else SurfaceDark)
+            .border(
+                1.dp,
+                if (selected) Lime else Divider,
+                RoundedCornerShape(50)
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) Ink else TextMain
+        )
+    }
+}
+
+@Composable
+private fun OriginPickerDialog(
+    userLat: Double?,
+    userLon: Double?,
+    onDismiss: () -> Unit,
+    onCurrentLocation: () -> Unit,
+    onSelect: (AddressResult) -> Unit
+) {
+    var query by androidx.compose.runtime.remember { mutableStateOf("") }
+    var results by androidx.compose.runtime.remember { mutableStateOf(emptyList<AddressResult>()) }
+    var searching by androidx.compose.runtime.remember { mutableStateOf(false) }
+
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length < 3) {
+            results = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(350)
+        val found = runCatching { AddressGeocoder.search(q) }.getOrDefault(emptyList())
+        if (query.trim() == q) {
+            results = found
+            searching = false
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = SurfaceDark
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 560.dp)
+                    .padding(18.dp)
+            ) {
+                Text(
+                    "Escolher origem",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextMain
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Lime.copy(alpha = 0.08f))
+                        .clickable(enabled = userLat != null && userLon != null) {
+                            onCurrentLocation()
+                        }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.MyLocation,
+                        contentDescription = null,
+                        tint = Lime,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Usar minha localização",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (userLat != null) TextMain else TextMuted
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                SearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = "Endereço, lugar ou terminal"
+                )
+                Spacer(Modifier.height(8.dp))
+                if (searching) {
+                    Text(
+                        "Buscando…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextMuted,
+                        modifier = Modifier.padding(8.dp)
+                    )
+                } else {
+                    LazyColumn {
+                        items(results.take(6)) { address ->
+                            OriginAddressRow(address) { onSelect(address) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OriginAddressRow(address: AddressResult, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Rounded.Place,
+            contentDescription = null,
+            tint = Lime,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                address.shortName,
+                style = MaterialTheme.typography.titleSmall,
+                color = TextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                address.displayName,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 private data class TimelineStop(
     val label: String,
     val stop: Stop,
     val routeShort: String,
     val color: String
 )
+
+private enum class PlanMapMode { ROTAS, ACOMPANHAR }
 
 private data class TimelinePointInfo(
     val label: String,
@@ -616,6 +933,9 @@ private fun planLegPoints(leg: PlanMapLeg): List<Pair<Double, Double>> {
 private fun PlanMapScreen(
     destination: DestinationCandidate,
     options: List<PlanOption>,
+    originLabel: String,
+    timeLabel: String,
+    timeNote: String?,
     onBack: () -> Unit,
     onUse: (PlanOption) -> Unit,
     onMapOption: (PlanOption) -> Unit,
@@ -624,6 +944,8 @@ private fun PlanMapScreen(
 ) {
     var selectedIndex by androidx.compose.runtime.remember(options) { mutableStateOf(0) }
     var showItinerary by androidx.compose.runtime.remember { mutableStateOf(false) }
+    var showStopsInFollow by androidx.compose.runtime.remember { mutableStateOf(false) }
+    var mode by androidx.compose.runtime.remember { mutableStateOf(PlanMapMode.ROTAS) }
     var progress by androidx.compose.runtime.remember(selectedIndex) { mutableStateOf(0f) }
     var touching by androidx.compose.runtime.remember(selectedIndex) { mutableStateOf(false) }
     var playing by androidx.compose.runtime.remember(selectedIndex) { mutableStateOf(false) }
@@ -633,6 +955,8 @@ private fun PlanMapScreen(
         progress = 0f
         touching = false
         playing = false
+        showStopsInFollow = false
+        mode = PlanMapMode.ROTAS
     }
     LaunchedEffect(playing, selectedIndex) {
         if (!playing) return@LaunchedEffect
@@ -799,24 +1123,6 @@ private fun PlanMapScreen(
     }
     val polylines = androidx.compose.runtime.remember(options, index) {
         buildList {
-            options.forEachIndexed { i, item ->
-                if (i != index) {
-                    item.mapLegs.forEach { leg ->
-                        if (leg.points.size >= 2) {
-                            add(
-                                MapPolyline(
-                                    points = leg.points,
-                                    color = (parseHexColor(leg.color) ?: Lime)
-                                        .copy(alpha = 0.22f).toArgb(),
-                                    width = 5f,
-                                    shape = leg.shape,
-                                    includeInFit = false
-                                )
-                            )
-                        }
-                    }
-                }
-            }
             option.mapLegs.forEach { leg ->
                 if (leg.points.size >= 2) {
                     add(
@@ -888,11 +1194,15 @@ private fun PlanMapScreen(
             interactive = true,
             fitKey = "plan-map-$index-${option.routeShort}-${option.destinationStop.id}-$fitRequest",
             fitPadding = 260,
-            timelinePoint = busPoint,
+            timelinePoint = if (mode == PlanMapMode.ACOMPANHAR) busPoint else null,
             timelineColor = currentLeg?.color ?: option.routeColor,
             timelineLabel = currentLeg?.routeShort ?: option.routeShort,
             timelineName = currentLeg?.routeName ?: option.routeName,
-            followPoint = if (touching || playing) busPoint else null
+            followPoint = if (mode == PlanMapMode.ACOMPANHAR && (touching || playing)) {
+                busPoint
+            } else {
+                null
+            }
         )
 
         Box(
@@ -924,9 +1234,21 @@ private fun PlanMapScreen(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "${destination.city.label} · ${options.size} opções",
+                    "$originLabel → ${destination.city.label} · $timeLabel",
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted
+                    color = TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (mode == PlanMapMode.ROTAS) {
+                Text(
+                    "veículos",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Mint,
+                    modifier = Modifier
+                        .clickable { onMapOption(option) }
+                        .padding(8.dp)
                 )
             }
             Text(
@@ -946,7 +1268,33 @@ private fun PlanMapScreen(
                 .padding(horizontal = 12.dp, vertical = 12.dp)
                 .fillMaxWidth()
         ) {
+            if (mode == PlanMapMode.ACOMPANHAR) {
             GlassCard(padding = 10.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "ACOMPANHAR",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Lime
+                    )
+                    Text(
+                        "voltar às rotas",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Mint,
+                        modifier = Modifier
+                            .clickable {
+                                mode = PlanMapMode.ROTAS
+                                playing = false
+                                touching = false
+                                fitRequest++
+                            }
+                            .padding(vertical = 4.dp)
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
@@ -996,32 +1344,6 @@ private fun PlanMapScreen(
                         )
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Deslize para acompanhar o ônibus pela rota",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted
-                    )
-                    if (touching) {
-                        Text(
-                            "rota completa",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Mint,
-                            modifier = Modifier
-                                .clickable {
-                                    progress = 0f
-                                    touching = false
-                                    playing = false
-                                    fitRequest++
-                                }
-                                .padding(start = 8.dp, top = 4.dp, bottom = 4.dp)
-                        )
-                    }
-                }
                 currentLeg?.let { leg ->
                     Text(
                         text = "Linha atual: ${leg.routeShort} · ${leg.routeName}",
@@ -1040,11 +1362,18 @@ private fun PlanMapScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "PRINCIPAIS PARADAS",
+                    text = if (showStopsInFollow) {
+                        "Ocultar principais paradas"
+                    } else {
+                        "Ver principais paradas"
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted
+                    color = Mint,
+                    modifier = Modifier
+                        .clickable { showStopsInFollow = !showStopsInFollow }
+                        .padding(vertical = 4.dp)
                 )
-                mainPoints.take(4).forEach { point ->
+                if (showStopsInFollow) mainPoints.take(4).forEach { point ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1085,7 +1414,8 @@ private fun PlanMapScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            }
+            if (mode == PlanMapMode.ROTAS) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(options.take(8)) { i, item ->
                     val selected = i == index
@@ -1179,10 +1509,18 @@ private fun PlanMapScreen(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (timeNote != null) {
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        timeNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Amber
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -1190,7 +1528,7 @@ private fun PlanMapScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color.White.copy(alpha = 0.06f))
                             .clickable { showItinerary = true }
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = 11.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -1203,33 +1541,25 @@ private fun PlanMapScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .clickable { onMapOption(option) }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "Veículos",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Mint
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
                             .background(Lime)
-                            .clickable { onUse(option) }
-                            .padding(vertical = 10.dp),
+                            .clickable {
+                                mode = PlanMapMode.ACOMPANHAR
+                                progress = 0f
+                                touching = false
+                                playing = false
+                                fitRequest++
+                            }
+                            .padding(vertical = 11.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            "Usar rota",
+                            "Iniciar",
                             style = MaterialTheme.typography.labelLarge,
                             color = Ink
                         )
                     }
                 }
+            }
             }
         }
 
