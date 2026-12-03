@@ -34,6 +34,9 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**,
 - **Opções de rota no mapa**: depois de escolher o endereço, o mapa ocupa quase a tela inteira e desenha cada linha da rota na sua cor. A opção escolhida fica destacada e as outras aparecem mais suaves para comparar. As linhas urbanas de Curitiba usam o traçado oficial do GTFS (`shapes.txt`), e as metropolitanas usam o traçado da rede Metrocard; ao trocar de rota, o mapa anima o zoom para caber o percurso na tela.
 - **Paradas e baldeações**: o botão **Paradas** abre um itinerário animado com todas as paradas entre embarque e desembarque de cada linha, além das baldeações a pé, com tempo e distância.
 - **Linha do tempo da rota**: deslize a barra (ou toque em play) para ver o ônibus percorrendo o traçado; o mapa acompanha o veículo suavemente e mostra o nome da parada em que ele está passando.
+- **Ônibus atual na linha do tempo**: o pino muda de linha nas baldeações e mostra o número e o nome da linha (ex.: 500 · LIGEIRÃO BOQUEIRÃO) conforme o trecho.
+- **Principais paradas no cartão**: embarque, baldeações e desembarque aparecem em uma lista curta no próprio cartão, com o número da linha e opção de pular para aquele ponto.
+- **Trechos a pé tracejados**: a caminhada da sua localização até o primeiro ponto, entre as baldeações e do desembarque até o destino é desenhada com linha pontilhada no mapa.
 - **Principais pontos na linha do tempo**: chips de embarque, baldeação e desembarque mostram os nomes dos pontos principais; toque em um deles para pular direto para aquela parte da rota.
 - **Endereço exato**: a busca aceita rua, número, bairro ou terminal e lista os endereços encontrados para você escolher o ponto certo — não só paradas de ônibus.
 - **Linhas perto do destino**: quando não há uma rota completa no momento, o app mostra as linhas que passam perto do endereço, com a caminhada até cada ponto.

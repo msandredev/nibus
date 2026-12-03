@@ -76,6 +76,7 @@ import br.dev.nibus.PlanViewModel
 import br.dev.nibus.data.AddressResult
 import br.dev.nibus.data.DestinationCandidate
 import br.dev.nibus.data.MetropolitanBridge
+import br.dev.nibus.data.PlanMapLeg
 import br.dev.nibus.data.PlanOption
 import br.dev.nibus.data.Stop
 import br.dev.nibus.util.LocationUtils
@@ -587,14 +588,29 @@ private fun DestinationRow(candidate: DestinationCandidate, onClick: () -> Unit)
 
 private data class TimelineStop(
     val label: String,
-    val stop: Stop
+    val stop: Stop,
+    val routeShort: String,
+    val color: String
 )
 
 private data class TimelinePointInfo(
     val label: String,
     val name: String,
-    val progress: Float
+    val progress: Float,
+    val routeShort: String,
+    val color: String
 )
+
+private fun planLegPoints(leg: PlanMapLeg): List<Pair<Double, Double>> {
+    val decoded = leg.shape?.let {
+        decodePolyline(it).map { point -> point.latitude to point.longitude }
+    }?.takeIf { points ->
+        points.size >= 2 && points.all {
+            it.first in -26.0..-24.0 && it.second in -50.0..-48.0
+        }
+    }
+    return decoded ?: leg.points
+}
 
 @Composable
 private fun PlanMapScreen(
@@ -627,21 +643,48 @@ private fun PlanMapScreen(
         if (progress >= 1f) playing = false
     }
     val option = options[index]
-    val routePoints = androidx.compose.runtime.remember(index, option) {
-        option.mapLegs.flatMap { leg ->
-            val decoded = leg.shape?.let {
-                decodePolyline(it).map { point -> point.latitude to point.longitude }
-            }?.takeIf { points ->
-                points.size >= 2 && points.all {
-                    it.first in -26.0..-24.0 && it.second in -50.0..-48.0
-                }
-            }
-            decoded ?: leg.points
-        }.fold(mutableListOf<Pair<Double, Double>>()) { acc, point ->
+    val legGeometries = androidx.compose.runtime.remember(index, option) {
+        option.mapLegs.map { planLegPoints(it) }
+    }
+    val routePoints = androidx.compose.runtime.remember(legGeometries) {
+        legGeometries.flatten().fold(mutableListOf<Pair<Double, Double>>()) { acc, point ->
             if (acc.isEmpty() || acc.last() != point) acc.add(point)
             acc
         }
     }
+    val legLengths = androidx.compose.runtime.remember(legGeometries) {
+        legGeometries.map { points ->
+            var total = 0f
+            for (i in 1 until points.size) {
+                total += LocationUtils.distanceMeters(
+                    points[i - 1].first,
+                    points[i - 1].second,
+                    points[i].first,
+                    points[i].second
+                )
+            }
+            total
+        }
+    }
+    val currentLegIndex = androidx.compose.runtime.remember(progress, legLengths) {
+        if (legLengths.isEmpty()) {
+            0
+        } else {
+            val total = legLengths.sum()
+            val target = total * progress.coerceIn(0f, 1f)
+            var accumulated = 0f
+            var found = legLengths.lastIndex
+            for (i in legLengths.indices) {
+                if (target <= accumulated + legLengths[i] || i == legLengths.lastIndex) {
+                    found = i
+                    break
+                }
+                accumulated += legLengths[i]
+            }
+            found
+        }
+    }
+    val currentLeg = option.mapLegs.getOrNull(currentLegIndex)
     val cumulative = androidx.compose.runtime.remember(routePoints) {
         val distances = FloatArray(routePoints.size)
         for (i in 1 until routePoints.size) {
@@ -686,21 +729,27 @@ private fun PlanMapScreen(
     }
     val timelineStops = androidx.compose.runtime.remember(option) {
         buildList {
-            option.mapLegs.firstOrNull()?.stops?.firstOrNull()?.let {
-                add(TimelineStop("Embarque", it))
+            option.mapLegs.firstOrNull()?.let { leg ->
+                leg.stops.firstOrNull()?.let {
+                    add(TimelineStop("Embarque", it, leg.routeShort, leg.color))
+                }
             }
             option.mapLegs.drop(1).forEachIndexed { i, leg ->
                 leg.stops.firstOrNull()?.let {
                     add(
                         TimelineStop(
                             if (option.mapLegs.size > 2) "Baldeação ${i + 1}" else "Baldeação",
-                            it
+                            it,
+                            leg.routeShort,
+                            leg.color
                         )
                     )
                 }
             }
-            option.mapLegs.lastOrNull()?.stops?.lastOrNull()?.let {
-                add(TimelineStop("Desembarque", it))
+            option.mapLegs.lastOrNull()?.let { leg ->
+                leg.stops.lastOrNull()?.let {
+                    add(TimelineStop("Desembarque", it, leg.routeShort, leg.color))
+                }
             }
         }.distinctBy { it.stop.id }
     }
@@ -728,7 +777,9 @@ private fun PlanMapScreen(
                     (cumulative[nearest] / total).coerceIn(0f, 1f)
                 } else {
                     0f
-                }
+                },
+                routeShort = item.routeShort,
+                color = item.color
             )
         }
     }
@@ -778,6 +829,38 @@ private fun PlanMapScreen(
                     )
                 }
             }
+            val walkColor = 0xFFE8F0EA.toInt()
+            fun walk(a: Pair<Double, Double>, b: Pair<Double, Double>) {
+                if (a != b) {
+                    add(
+                        MapPolyline(
+                            points = listOf(a, b),
+                            color = walkColor,
+                            width = 6f,
+                            dashed = true
+                        )
+                    )
+                }
+            }
+            if (userLat != null && userLon != null) {
+                walk(
+                    userLat to userLon,
+                    option.originStop.lat to option.originStop.lon
+                )
+            }
+            option.mapLegs.zipWithNext().forEach { (fromLeg, toLeg) ->
+                val from = fromLeg.stops.lastOrNull()
+                val to = toLeg.stops.firstOrNull()
+                if (from != null && to != null) {
+                    walk(from.lat to from.lon, to.lat to to.lon)
+                }
+            }
+            option.mapLegs.lastOrNull()?.stops?.lastOrNull()?.let { last ->
+                walk(
+                    last.lat to last.lon,
+                    destination.lat to destination.lon
+                )
+            }
         }
     }
     val stops = listOfNotNull(
@@ -806,8 +889,9 @@ private fun PlanMapScreen(
             fitKey = "plan-map-$index-${option.routeShort}-${option.destinationStop.id}-$fitRequest",
             fitPadding = 260,
             timelinePoint = busPoint,
-            timelineColor = option.routeColor,
-            timelineLabel = option.routeShort,
+            timelineColor = currentLeg?.color ?: option.routeColor,
+            timelineLabel = currentLeg?.routeShort ?: option.routeShort,
+            timelineName = currentLeg?.routeName ?: option.routeName,
             followPoint = if (touching || playing) busPoint else null
         )
 
@@ -938,6 +1022,15 @@ private fun PlanMapScreen(
                         )
                     }
                 }
+                currentLeg?.let { leg ->
+                    Text(
+                        text = "Linha atual: ${leg.routeShort} · ${leg.routeName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Mint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
                     text = "Passando por: ${currentStop?.title ?: "—"}",
                     style = MaterialTheme.typography.labelSmall,
@@ -945,21 +1038,32 @@ private fun PlanMapScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(5.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(mainPoints) { point ->
-                        Column(
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "PRINCIPAIS PARADAS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+                mainPoints.take(4).forEach { point ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                progress = point.progress
+                                touching = true
+                                playing = false
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .widthIn(max = 170.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(Color.White.copy(alpha = 0.05f))
-                                .clickable {
-                                    progress = point.progress
-                                    touching = true
-                                    playing = false
-                                }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                        ) {
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(parseHexColor(point.color) ?: Lime)
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 point.label.uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
@@ -967,12 +1071,17 @@ private fun PlanMapScreen(
                             )
                             Text(
                                 point.name,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = TextMain,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Text(
+                            point.routeShort,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = parseHexColor(point.color) ?: Lime
+                        )
                     }
                 }
             }

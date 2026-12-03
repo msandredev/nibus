@@ -60,6 +60,7 @@ data class PlanLeg(
 
 data class PlanMapLeg(
     val routeShort: String,
+    val routeName: String = "",
     val color: String,
     val textColor: String,
     val points: List<Pair<Double, Double>>,

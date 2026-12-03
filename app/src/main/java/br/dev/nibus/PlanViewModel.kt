@@ -722,6 +722,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             mapLegs = listOf(
                 PlanMapLeg(
                     routeShort = candidate.leg1.routeShort,
+                    routeName = candidate.leg1.routeName,
                     color = candidate.leg1.routeColor,
                     textColor = candidate.leg1.routeTextColor,
                     points = legPoints(candidate.leg1, candidate.origin.stop, candidate.transferOut),
@@ -730,6 +731,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 ),
                 PlanMapLeg(
                     routeShort = candidate.leg2.routeShort,
+                    routeName = candidate.leg2.routeName,
                     color = candidate.leg2.routeColor,
                     textColor = candidate.leg2.routeTextColor,
                     points = legPoints(candidate.leg2, candidate.transferIn, candidate.destinationStop),
@@ -989,6 +991,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             } ?: listOf(fromStop, toStop)
             val bridgeMapLeg = PlanMapLeg(
                 routeShort = line.shortName,
+                routeName = line.name,
                 color = line.color,
                 textColor = line.textColor,
                 points = listOf(
@@ -1000,6 +1003,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             )
             val lastMapLeg = PlanMapLeg(
                 routeShort = last.routeShort,
+                routeName = lastCandidate?.direction?.routeName ?: last.routeName,
                 color = last.routeColor,
                 textColor = last.routeTextColor,
                 points = lastPoints,
@@ -1210,6 +1214,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             mapLegs = listOf(
                 PlanMapLeg(
                     routeShort = direction.routeShort,
+                    routeName = direction.routeName,
                     color = direction.routeColor,
                     textColor = direction.routeTextColor,
                     points = legPoints(direction, candidate.originStop, candidate.destinationStop),

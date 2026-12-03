@@ -3,6 +3,7 @@ package br.dev.nibus.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.Path
@@ -79,7 +80,8 @@ data class MapPolyline(
     val color: Int,
     val width: Float = 8f,
     val shape: String? = null,
-    val includeInFit: Boolean = true
+    val includeInFit: Boolean = true,
+    val dashed: Boolean = false
 )
 
 @Composable
@@ -105,6 +107,7 @@ fun BusMap(
     timelinePoint: Pair<Double, Double>? = null,
     timelineColor: String? = null,
     timelineLabel: String? = null,
+    timelineName: String? = null,
     followPoint: Pair<Double, Double>? = null,
     onVehicleClick: ((Vehicle) -> Unit)? = null
 ) {
@@ -131,13 +134,13 @@ fun BusMap(
     val timelineMarker = remember(map) { Marker(map) }
     val timelineBackground = parseHexColor(timelineColor) ?: Lime
     val timelineContent = routeBadgeContent(timelineBackground, null)
-    val timelineIcon = remember(timelineLabel, timelineColor) {
-        vehicleIcon(
+    val timelineIcon = remember(timelineLabel, timelineName, timelineColor) {
+        timelineBusIcon(
             context,
             timelineLabel ?: "",
+            timelineName.orEmpty(),
             timelineBackground.toArgb(),
-            timelineContent.toArgb(),
-            selected = true
+            timelineContent.toArgb()
         )
     }
     val currentTimelinePoint by rememberUpdatedState(timelinePoint)
@@ -159,7 +162,8 @@ fun BusMap(
 
     LaunchedEffect(
         vehicles, stops, selectedStop?.stopId, shape, userLat, userLon,
-        selectedVehicleId, routes, routeShort, showLabels, extraPolyline, polylines
+        selectedVehicleId, routes, routeShort, showLabels, extraPolyline, polylines,
+        timelineIcon, timelineName
     ) {
         map.overlays.clear()
 
@@ -189,6 +193,10 @@ fun BusMap(
                 setPoints(linePoints)
                 color = line.color
                 width = line.width
+                if (line.dashed) {
+                    outlinePaint.pathEffect = DashPathEffect(floatArrayOf(18f, 14f), 0f)
+                    outlinePaint.strokeWidth = line.width
+                }
             }
             map.overlays.add(polyline)
             if (line.includeInFit) points.addAll(linePoints)
@@ -273,7 +281,10 @@ fun BusMap(
             timelineMarker.position = GeoPoint(point.first, point.second)
             timelineMarker.icon = timelineIcon
             timelineMarker.setAnchor(0.5f, 1f)
-            timelineMarker.title = "Ônibus ${timelineLabel.orEmpty()}".trim()
+            timelineMarker.title = listOfNotNull(
+                timelineLabel?.takeIf { it.isNotBlank() },
+                timelineName?.takeIf { it.isNotBlank() }
+            ).joinToString(" · ").ifBlank { "Ônibus" }
             map.overlays.add(timelineMarker)
         }
 
@@ -300,7 +311,7 @@ fun BusMap(
         map.invalidate()
     }
 
-    LaunchedEffect(timelinePoint, timelineIcon, timelineLabel) {
+    LaunchedEffect(timelinePoint, timelineIcon, timelineLabel, timelineName) {
         val point = timelinePoint
         if (point == null) {
             map.overlays.remove(timelineMarker)
@@ -308,7 +319,10 @@ fun BusMap(
             timelineMarker.position = GeoPoint(point.first, point.second)
             timelineMarker.icon = timelineIcon
             timelineMarker.setAnchor(0.5f, 1f)
-            timelineMarker.title = "Ônibus ${timelineLabel.orEmpty()}".trim()
+            timelineMarker.title = listOfNotNull(
+                timelineLabel?.takeIf { it.isNotBlank() },
+                timelineName?.takeIf { it.isNotBlank() }
+            ).joinToString(" · ").ifBlank { "Ônibus" }
             if (!map.overlays.contains(timelineMarker)) {
                 map.overlays.add(timelineMarker)
             }
@@ -404,6 +418,57 @@ private fun vehicleDotIcon(
         android.graphics.RectF(20f, 22f, size - 20f, size - 22f),
         6f, 6f, bus
     )
+    return BitmapDrawable(context.resources, bmp)
+}
+
+private fun timelineBusIcon(
+    context: Context,
+    number: String,
+    name: String,
+    backgroundColor: Int,
+    textColor: Int
+): BitmapDrawable {
+    val width = 240
+    val height = 160
+    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = backgroundColor
+    }
+    val body = android.graphics.RectF(8f, 8f, width - 8f, 112f)
+    canvas.drawRoundRect(body, 28f, 28f, paint)
+    val pointer = Path().apply {
+        moveTo(width / 2f - 15f, 110f)
+        lineTo(width / 2f + 15f, 110f)
+        lineTo(width / 2f, 150f)
+        close()
+    }
+    canvas.drawPath(pointer, paint)
+    val numberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = textColor
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        textSize = 48f
+    }
+    if (name.isBlank()) {
+        canvas.drawText(number, width / 2f, 78f, numberPaint)
+    } else {
+        canvas.drawText(number, width / 2f, 58f, numberPaint)
+        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textColor
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            textSize = 24f
+        }
+        val short = if (name.length > 22) name.take(21) + "…" else name
+        canvas.drawText(short, width / 2f, 90f, namePaint)
+    }
+    val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 8f
+    }
+    canvas.drawRoundRect(body, 28f, 28f, ring)
     return BitmapDrawable(context.resources, bmp)
 }
 
