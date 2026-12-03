@@ -54,14 +54,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import br.dev.nibus.PlanViewModel
 import br.dev.nibus.data.AddressResult
-import br.dev.nibus.data.City
 import br.dev.nibus.data.DestinationCandidate
+import br.dev.nibus.data.MetropolitanBridge
 import br.dev.nibus.data.PlanOption
 import br.dev.nibus.data.TimeUtils
 
 @Composable
 fun PlanScreen(
-    city: City,
     userLat: Double?,
     userLon: Double?,
     onLocationGranted: () -> Unit,
@@ -93,12 +92,6 @@ fun PlanScreen(
             Toast.makeText(context, "Localização ativada", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(context, "Permissão de localização negada", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    LaunchedEffect(city) {
-        if (state.query.isBlank() && state.selected == null) {
-            vm.setCity(city)
         }
     }
 
@@ -137,7 +130,7 @@ fun PlanScreen(
         ) {
             ScreenHeader(
                 title = "Para onde?",
-                subtitle = "Linhas que passam perto de você · ${state.city.label}",
+                subtitle = "Linhas que passam perto de você",
                 onBack = { onNavigate(Tab.Home) }
             )
 
@@ -147,7 +140,7 @@ fun PlanScreen(
             ) {
                 item {
                     if (state.loadingIndex) {
-                        IndexingCard(state.indexProgress, state.indexTotal, state.city.label)
+                        IndexingCard(state.indexProgress, state.indexTotal, "São José dos Pinhais e Curitiba")
                     } else if (indexError != null) {
                         GlassCard {
                             Text(
@@ -351,7 +344,7 @@ fun PlanScreen(
                     if (state.options.isNotEmpty()) {
                         item {
                             Text(
-                                "Rotas diretas e com uma baldeação. Toque em uma opção para acompanhar a primeira linha.",
+                                "Rotas diretas, com uma ou duas baldeações. Toque em uma opção para acompanhar a primeira linha.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextMuted.copy(alpha = 0.75f),
                                 modifier = Modifier.padding(vertical = 4.dp)
@@ -561,6 +554,7 @@ private fun SelectedDestination(candidate: DestinationCandidate, onClear: () -> 
 @Composable
 private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
     val second = option.secondLeg
+    val third = option.thirdLeg
     GlassCard(padding = 0.dp) {
         Column(
             modifier = Modifier
@@ -591,9 +585,23 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (option.routeId == MetropolitanBridge.ROUTE_ID) {
+                        Text(
+                            text = "METROPOLITANA · HORÁRIO PROGRAMADO",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Amber
+                        )
+                    }
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    if (second != null) {
+                    if (third != null) {
+                        Pill(
+                            text = "2 BALDEAÇÕES",
+                            color = Amber,
+                            background = Amber.copy(alpha = 0.12f)
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    } else if (second != null) {
                         Pill(
                             text = "1 BALDEAÇÃO",
                             color = Amber,
@@ -692,6 +700,13 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (second.metropolitan) {
+                            Text(
+                                text = "METROPOLITANA · HORÁRIO PROGRAMADO",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Amber
+                            )
+                        }
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
@@ -713,10 +728,74 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
                         }
                     }
                 }
-                if (option.arrivalTime != null) {
+                if (option.arrivalTime != null && third == null) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Chega ~${TimeUtils.formatTime(option.arrivalTime)} · 1 baldeação",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Mint
+                    )
+                }
+            }
+
+            if (third != null) {
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = Divider)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "BALDEAÇÃO EM ${third.fromStop.title.uppercase()} · ${option.transferWalkMin2} MIN A PÉ",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Amber
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val thirdBackground = routeBadgeBackground(third.routeColor)
+                    RouteNumber(
+                        third.routeShort,
+                        background = thirdBackground,
+                        contentColor = routeBadgeContent(thirdBackground, third.routeTextColor)
+                    )
+                    Spacer(Modifier.width(9.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = third.routeName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextMain,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "→ ${third.headsign}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            "EMBARQUE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                        Text(
+                            text = TimeUtils.formatTime(third.departure),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = TextMain
+                        )
+                        if (third.vehicleId != null) {
+                            Text(
+                                "veículo ${third.vehicleId}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Mint
+                            )
+                        }
+                    }
+                }
+                if (option.arrivalTime != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Chega ~${TimeUtils.formatTime(option.arrivalTime)} · 2 baldeações",
                         style = MaterialTheme.typography.labelSmall,
                         color = Mint
                     )

@@ -664,7 +664,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             stopLat = option.originStop.lat,
             stopLon = option.originStop.lon,
             walkMin = option.walkMin,
-            destinationName = if (option.secondLeg != null) {
+            destinationName = if (option.thirdLeg != null) {
+                "2 baldeações → ${option.destinationStop.title}"
+            } else if (option.secondLeg != null) {
                 "baldeação em ${option.transferName} → ${option.destinationStop.title}"
             } else {
                 option.destinationStop.title

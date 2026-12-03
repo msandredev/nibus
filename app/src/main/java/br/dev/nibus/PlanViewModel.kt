@@ -8,6 +8,7 @@ import br.dev.nibus.data.AddressResult
 import br.dev.nibus.data.City
 import br.dev.nibus.data.DestinationCandidate
 import br.dev.nibus.data.IndexedDirection
+import br.dev.nibus.data.MetropolitanBridge
 import br.dev.nibus.data.NextBus
 import br.dev.nibus.data.PlanLeg
 import br.dev.nibus.data.PlanOption
@@ -62,49 +63,30 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var geocodeJob: Job? = null
     private var loadJob: Job? = null
-    private var indexCity: City? = null
     private var selectingAddress = false
     private var city: City = City.fromKey(Store(application).city)
 
     init {
-        loadIndex(force = false)
-    }
-
-    fun setCity(newCity: City) {
-        if (newCity == city) return
-        city = newCity
-        searchJob?.cancel()
-        loadJob?.cancel()
-        index = emptyList()
-        searchEntries = emptyList()
-        indexCity = null
-        _state.value = _state.value.copy(
-            city = newCity,
-            query = "",
-            candidates = emptyList(),
-            selected = null,
-            options = emptyList(),
-            addresses = emptyList(),
-            geocoding = false,
-            error = null,
-            indexReady = false
-        )
-        loadIndex(force = false)
-    }
-
-    fun loadIndex(force: Boolean) {
-        if (loadJob?.isActive == true) return
         loadJob = viewModelScope.launch {
-            _state.value = _state.value.copy(
-                loadingIndex = true,
-                indexError = null,
-                indexProgress = 0,
-                indexTotal = 0
-            )
+            runCatching { ensureIndexes(force = false) }
+        }
+    }
+
+    private suspend fun ensureIndexes(force: Boolean = false) {
+        if (!force && index.isNotEmpty()) return
+        _state.value = _state.value.copy(
+            loadingIndex = true,
+            indexError = null,
+            indexProgress = 0,
+            indexTotal = 0
+        )
+        val combined = mutableListOf<IndexedDirection>()
+        var lastError: String? = null
+        for (target in City.entries) {
             try {
-                val loaded = StopIndexRepository.load(
+                combined += StopIndexRepository.load(
                     context = getApplication(),
-                    city = city,
+                    city = target,
                     force = force
                 ) { done, total ->
                     _state.value = _state.value.copy(
@@ -112,31 +94,38 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                         indexTotal = total
                     )
                 }
-                index = loaded
-                indexCity = city
-                _state.value = _state.value.copy(
-                    loadingIndex = false,
-                    indexReady = true,
-                    indexProgress = loaded.size,
-                    indexTotal = loaded.size,
-                    indexError = null,
-                    city = city
-                )
-                rebuildSearchEntries()
-                val q = _state.value.query
-                if (q.length >= 2 && !selectingAddress) {
-                    handleQuery(q)
-                }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    loadingIndex = false,
-                    indexError = e.message ?: "Não foi possível mapear as linhas"
-                )
+                lastError = e.message
             }
+        }
+        if (combined.isEmpty()) {
+            _state.value = _state.value.copy(
+                loadingIndex = false,
+                indexError = lastError ?: "Não foi possível mapear as linhas"
+            )
+            return
+        }
+        index = combined
+        _state.value = _state.value.copy(
+            loadingIndex = false,
+            indexReady = true,
+            indexProgress = combined.size,
+            indexTotal = combined.size,
+            indexError = null
+        )
+        rebuildSearchEntries()
+        val q = _state.value.query
+        if (q.length >= 2 && !selectingAddress) {
+            handleQuery(q)
         }
     }
 
-    fun retryIndex() = loadIndex(force = true)
+    fun retryIndex() {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            runCatching { ensureIndexes(force = true) }
+        }
+    }
 
     fun setQuery(query: String) {
         _state.value = _state.value.copy(
@@ -223,35 +212,9 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             try {
-                if (indexCity != targetCity) {
-                    city = targetCity
-                    _state.value = _state.value.copy(
-                        loadingIndex = true,
-                        indexProgress = 0,
-                        indexTotal = 0,
-                        city = targetCity
-                    )
-                    val loaded = StopIndexRepository.load(
-                        context = getApplication(),
-                        city = targetCity,
-                        force = false
-                    ) { done, total ->
-                        _state.value = _state.value.copy(
-                            indexProgress = done,
-                            indexTotal = total
-                        )
-                    }
-                    index = loaded
-                    indexCity = targetCity
-                    _state.value = _state.value.copy(
-                        loadingIndex = false,
-                        indexReady = true,
-                        indexProgress = loaded.size,
-                        indexTotal = loaded.size,
-                        city = targetCity
-                    )
-                    rebuildSearchEntries()
-                }
+                city = targetCity
+                _state.value = _state.value.copy(city = targetCity)
+                ensureIndexes(force = false)
                 val candidate = withContext(Dispatchers.Default) { destinationNear(address) }
                 if (candidate == null) {
                     _state.value = _state.value.copy(
@@ -285,9 +248,10 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         if (nearby.isEmpty()) return null
 
         val nearest = nearby.first().first
-        val key = nearest.title.normalize()
-        val group = nearby.filter { it.first.title.normalize() == key }
-        val stopIds = group.map { it.first.id }.toSet()
+        val stopIds = nearby
+            .filter { it.second <= 1_000f }
+            .map { it.first.id }
+            .toSet()
         val routes = index.filter { direction ->
             direction.stops.any { it.id in stopIds }
         }.map { it.routeShort }.distinct().sorted()
@@ -299,7 +263,8 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             lat = address.lat,
             lon = address.lon,
             routes = routes,
-            stopIds = stopIds.toList()
+            stopIds = stopIds.toList(),
+            city = AddressGeocoder.detectCity(address)
         )
     }
 
@@ -339,7 +304,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun searchLocal(query: String): Int {
-        if (indexCity != city || searchEntries.isEmpty()) return 0
+        if (searchEntries.isEmpty()) return 0
         val q = fastSearchNormalize(query)
         val matched = withContext(Dispatchers.Default) {
             searchEntries.filter { entry ->
@@ -358,7 +323,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         val stopsByKey = HashMap<String, MutableSet<Long>>()
 
         for (entry in matched) {
-            val key = entry.title
+            val key = "${entry.direction.city.key}|${entry.title}"
             routesByKey.getOrPut(key) { mutableSetOf() }.add(entry.direction.routeShort)
             stopsByKey.getOrPut(key) { mutableSetOf() }.add(entry.stop.id)
             if (!grouped.containsKey(key)) {
@@ -369,7 +334,8 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                     lat = entry.stop.lat,
                     lon = entry.stop.lon,
                     routes = emptyList(),
-                    stopIds = listOf(entry.stop.id)
+                    stopIds = listOf(entry.stop.id),
+                    city = entry.direction.city
                 )
             }
         }
@@ -445,6 +411,9 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 val store = Store(getApplication())
                 val buffer = store.bufferMin
                 val now = System.currentTimeMillis()
+                val originCity = withContext(Dispatchers.Default) {
+                    nearestIndexedCity(lat, lon)
+                }
                 val directCandidates = withContext(Dispatchers.Default) {
                     val list = mutableListOf<OriginCandidate>()
                     for (direction in index) {
@@ -492,13 +461,26 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                     lon = lon,
                     bufferMin = buffer,
                     now = now,
-                    limit = if (city == City.SAO_JOSE) 5 else 10
+                    limit = 8
                 )
 
-                val options = (directOptions + transferOptions)
+                val crossCityOptions = if (originCity != null) {
+                    buildCrossCityOptions(
+                        destination = destination,
+                        lat = lat,
+                        lon = lon,
+                        originCity = originCity,
+                        bufferMin = buffer,
+                        now = now
+                    )
+                } else {
+                    emptyList()
+                }
+
+                val options = (directOptions + transferOptions + crossCityOptions)
                     .sortedWith(
                         compareBy<PlanOption> { it.arrivalTime ?: Long.MAX_VALUE }
-                            .thenBy { if (it.secondLeg == null) 0 else 1 }
+                            .thenBy { if (it.thirdLeg != null) 2 else if (it.secondLeg != null) 1 else 0 }
                     )
                     .take(15)
 
@@ -506,7 +488,11 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                     loadingOptions = false,
                     options = options,
                     error = if (options.isEmpty()) {
-                        "Nenhuma linha direta ou com uma baldeação encontrada para esse destino. Tente outro ponto."
+                        if (originCity != null && originCity != destination.city) {
+                            "Não encontrei uma ligação de ${originCity.label} até ${destination.city.label}. Tente um ponto próximo a um terminal."
+                        } else {
+                            "Nenhuma rota encontrada para esse destino. Tente um ponto mais próximo de uma parada."
+                        }
                     } else {
                         null
                     }
@@ -643,7 +629,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         val leg1Deps = runCatching {
             TransitApi.departures(
                 context = getApplication(),
-                city = city,
+                city = candidate.leg1.city,
                 stopId = candidate.origin.stop.id,
                 routeId = candidate.leg1.routeId,
                 routeShortName = candidate.leg1.routeShort
@@ -666,7 +652,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         val leg2Deps = runCatching {
             TransitApi.departures(
                 context = getApplication(),
-                city = city,
+                city = candidate.leg2.city,
                 stopId = candidate.transferIn.id,
                 routeId = candidate.leg2.routeId,
                 routeShortName = candidate.leg2.routeShort
@@ -709,13 +695,342 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             live = first.live,
             vehicleId = first.vehicleId,
             rideMinutes = candidate.ride1,
-            city = city,
+            city = candidate.leg1.city,
             routeColor = candidate.leg1.routeColor,
             routeTextColor = candidate.leg1.routeTextColor,
             secondLeg = leg2,
             transferName = candidate.transferIn.title,
             transferWalkMin = candidate.transferWalkMin,
             arrivalTime = arrival
+        )
+    }
+
+    private fun nearestIndexedCity(lat: Double, lon: Double): City? {
+        var best: City? = null
+        var bestDistance = Float.MAX_VALUE
+        for (direction in index) {
+            for (stop in direction.stops) {
+                val distance = LocationUtils.distanceMeters(lat, lon, stop.lat, stop.lon)
+                if (distance < bestDistance) {
+                    bestDistance = distance
+                    best = direction.city
+                }
+            }
+        }
+        return if (bestDistance <= 5_000f) best else null
+    }
+
+    private fun terminalStops(city: City, name: String): List<Stop> =
+        index.asSequence()
+            .filter { it.city == city }
+            .flatMap { it.stops.asSequence() }
+            .filter { stop ->
+                stop.name.contains(name, ignoreCase = true) ||
+                    stop.street.contains(name, ignoreCase = true)
+            }
+            .distinctBy { it.id }
+            .toList()
+
+    /**
+     * Cross-city trips need the AMEP metropolitan bridge E21, which is not in
+     * the SJP urban feed. This builds options with three legs:
+     * local bus to the terminal -> E21 -> local bus in the other city.
+     */
+    private suspend fun buildCrossCityOptions(
+        destination: DestinationCandidate,
+        lat: Double,
+        lon: Double,
+        originCity: City,
+        bufferMin: Int,
+        now: Long
+    ): List<PlanOption> {
+        if (originCity == destination.city) return emptyList()
+        val fromCity = originCity
+        val toCity = destination.city
+        val supported = (fromCity == City.SAO_JOSE && toCity == City.CURITIBA) ||
+            (fromCity == City.CURITIBA && toCity == City.SAO_JOSE)
+        if (!supported) return emptyList()
+
+        val fromName = if (fromCity == City.SAO_JOSE) "Terminal Central" else "Terminal Boqueir"
+        val toName = if (toCity == City.SAO_JOSE) "Terminal Central" else "Terminal Boqueir"
+        val fromStops = terminalStops(fromCity, fromName)
+        val toStops = terminalStops(toCity, toName)
+        if (fromStops.isEmpty() || toStops.isEmpty()) return emptyList()
+
+        val fromRef = if (fromCity == City.SAO_JOSE) {
+            MetropolitanBridge.sjpTerminal
+        } else {
+            MetropolitanBridge.curitibaTerminal
+        }
+        val toRef = if (toCity == City.SAO_JOSE) {
+            MetropolitanBridge.sjpTerminal
+        } else {
+            MetropolitanBridge.curitibaTerminal
+        }
+        val fromStop = fromStops.minByOrNull {
+            LocationUtils.distanceMeters(fromRef.lat, fromRef.lon, it.lat, it.lon)
+        } ?: return emptyList()
+        val toStop = toStops.minByOrNull {
+            LocationUtils.distanceMeters(toRef.lat, toRef.lon, it.lat, it.lon)
+        } ?: return emptyList()
+
+        val fromPlatforms = fromStops.filter {
+            LocationUtils.distanceMeters(fromStop.lat, fromStop.lon, it.lat, it.lon) <= 350f
+        }
+        val fromPlatformIds = fromPlatforms.map { it.id }.toSet()
+        val firstCandidates = withContext(Dispatchers.Default) {
+            index.asSequence()
+                .filter { it.city == fromCity }
+                .mapNotNull { direction ->
+                    val terminalStop = direction.stops.firstOrNull {
+                        it.id in fromPlatformIds
+                    } ?: return@mapNotNull null
+                    val origin = direction.stops.asSequence()
+                        .filter { it.seq < terminalStop.seq }
+                        .map { stop ->
+                            stop to LocationUtils.distanceMeters(
+                                lat, lon, stop.lat, stop.lon
+                            )
+                        }
+                        .filter { it.second <= 2_000f }
+                        .minByOrNull { it.second } ?: return@mapNotNull null
+                    OriginCandidate(direction, origin.first, terminalStop, origin.second)
+                }
+                .sortedBy { it.distance }
+                .take(6)
+                .toList()
+        }
+        val firstOptions = coroutineScope {
+            val semaphore = Semaphore(4)
+            firstCandidates.map { candidate ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        buildOption(candidate, lat, lon, bufferMin, now)
+                    }
+                }
+            }.awaitAll()
+        }.filterNotNull()
+
+        val toPlatforms = toStops.filter {
+            LocationUtils.distanceMeters(toStop.lat, toStop.lon, it.lat, it.lon) <= 350f
+        }
+        val toPlatformIds = toPlatforms.map { it.id }.toSet()
+        val lastCandidates = withContext(Dispatchers.Default) {
+            index.asSequence()
+                .filter { it.city == toCity }
+                .mapNotNull { direction ->
+                    val board = direction.stops.firstOrNull {
+                        it.id in toPlatformIds
+                    } ?: return@mapNotNull null
+                    val target = direction.stops.firstOrNull {
+                        it.id in destination.stopIds && it.seq > board.seq
+                    } ?: return@mapNotNull null
+                    val ride = (target.scheduledSeconds() - board.scheduledSeconds())
+                        .coerceAtLeast(0) / 60
+                    LastLegCandidate(direction, board, target, ride)
+                }
+                .sortedBy { it.rideMinutes }
+                .take(8)
+                .toList()
+        }
+
+        val out = mutableListOf<PlanOption>()
+        val seen = HashSet<String>()
+        val bridgeEnd = if (fromCity == City.SAO_JOSE) {
+            MetropolitanBridge.End.SAO_JOSE
+        } else {
+            MetropolitanBridge.End.CURITIBA
+        }
+
+        suspend fun combine(
+            first: PlanOption?,
+            bridgeDeparture: Long,
+            terminalWalkMin: Int,
+            homeWalkMin: Int,
+            homeWalkMeters: Float
+        ) {
+            val bridgeLeg = PlanLeg(
+                routeId = MetropolitanBridge.ROUTE_ID,
+                routeShort = MetropolitanBridge.ROUTE_SHORT,
+                routeName = MetropolitanBridge.ROUTE_NAME,
+                direction = if (fromCity == City.SAO_JOSE) 0 else 1,
+                headsign = if (fromCity == City.SAO_JOSE) {
+                    "Terminal Boqueirão"
+                } else {
+                    "Terminal Central (São José)"
+                },
+                fromStop = fromStop,
+                toStop = toStop,
+                departure = bridgeDeparture,
+                rideMinutes = MetropolitanBridge.RIDE_MINUTES,
+                live = false,
+                routeColor = MetropolitanBridge.COLOR,
+                routeTextColor = MetropolitanBridge.TEXT_COLOR,
+                metropolitan = true
+            )
+            val bridgeArrival = bridgeDeparture +
+                MetropolitanBridge.RIDE_MINUTES * 60_000L
+            val lastLegs = coroutineScope {
+                val semaphore = Semaphore(4)
+                lastCandidates.map { candidate ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            buildCrossCityLastLeg(candidate, toStop, bridgeArrival)
+                        }
+                    }
+                }.awaitAll()
+            }.filterNotNull()
+            val last = lastLegs.minByOrNull {
+                it.departure + it.rideMinutes * 60_000L
+            } ?: return
+            val lastWalk = LocationUtils.walkingMinutes(
+                toStop.lat, toStop.lon, last.fromStop.lat, last.fromStop.lon
+            )
+            val key = listOf(
+                first?.routeShort ?: MetropolitanBridge.ROUTE_SHORT,
+                first?.nextTime ?: bridgeDeparture,
+                bridgeDeparture,
+                last.routeShort,
+                last.departure
+            ).joinToString("-")
+            if (!seen.add(key)) return
+            val arrival = last.departure + last.rideMinutes * 60_000L
+            out.add(
+                if (first != null) {
+                    PlanOption(
+                        routeId = first.routeId,
+                        routeShort = first.routeShort,
+                        routeName = first.routeName,
+                        direction = first.direction,
+                        headsign = first.headsign,
+                        originStop = first.originStop,
+                        destinationStop = last.toStop,
+                        distanceMeters = first.distanceMeters,
+                        walkMin = first.walkMin,
+                        nextTime = first.nextTime,
+                        leaveAt = first.leaveAt,
+                        live = first.live,
+                        rideMinutes = first.rideMinutes,
+                        vehicleId = first.vehicleId,
+                        city = first.city,
+                        routeColor = first.routeColor,
+                        routeTextColor = first.routeTextColor,
+                        secondLeg = bridgeLeg,
+                        transferName = fromStop.title,
+                        transferWalkMin = terminalWalkMin,
+                        thirdLeg = last,
+                        transferName2 = last.fromStop.title,
+                        transferWalkMin2 = lastWalk,
+                        arrivalTime = arrival
+                    )
+                } else {
+                    PlanOption(
+                        routeId = MetropolitanBridge.ROUTE_ID,
+                        routeShort = MetropolitanBridge.ROUTE_SHORT,
+                        routeName = MetropolitanBridge.ROUTE_NAME,
+                        direction = bridgeLeg.direction,
+                        headsign = bridgeLeg.headsign,
+                        originStop = fromStop,
+                        destinationStop = last.toStop,
+                        distanceMeters = homeWalkMeters,
+                        walkMin = homeWalkMin,
+                        nextTime = bridgeDeparture,
+                        leaveAt = bridgeDeparture -
+                            (homeWalkMin + bufferMin) * 60_000L,
+                        live = false,
+                        rideMinutes = MetropolitanBridge.RIDE_MINUTES,
+                        city = fromCity,
+                        routeColor = MetropolitanBridge.COLOR,
+                        routeTextColor = MetropolitanBridge.TEXT_COLOR,
+                        secondLeg = last,
+                        transferName = toStop.title,
+                        transferWalkMin = lastWalk,
+                        arrivalTime = arrival
+                    )
+                }
+            )
+        }
+
+        for (first in firstOptions) {
+            val arrival = first.arrivalTime ?: continue
+            val walk = LocationUtils.walkingMinutes(
+                first.destinationStop.lat,
+                first.destinationStop.lon,
+                fromStop.lat,
+                fromStop.lon
+            )
+            val earliest = arrival + (walk + 2) * 60_000L
+            val bridgeDeparture = MetropolitanBridge.nextDeparture(
+                bridgeEnd, earliest
+            ) ?: continue
+            combine(first, bridgeDeparture, walk, first.walkMin, first.distanceMeters)
+        }
+
+        val walkMeters = LocationUtils.distanceMeters(
+            lat, lon, fromStop.lat, fromStop.lon
+        )
+        if (walkMeters <= 1_200f) {
+            val walkMin = LocationUtils.walkingMinutes(
+                lat, lon, fromStop.lat, fromStop.lon
+            )
+            val earliest = now + (walkMin + bufferMin) * 60_000L
+            val bridgeDeparture = MetropolitanBridge.nextDeparture(
+                bridgeEnd, earliest
+            )
+            if (bridgeDeparture != null) {
+                combine(null, bridgeDeparture, walkMin, walkMin, walkMeters)
+            }
+        }
+
+        return out
+            .sortedBy { it.arrivalTime ?: Long.MAX_VALUE }
+            .take(6)
+    }
+
+    private suspend fun buildCrossCityLastLeg(
+        candidate: LastLegCandidate,
+        bridgeStop: Stop,
+        bridgeArrival: Long
+    ): PlanLeg? {
+        val walkMin = LocationUtils.walkingMinutes(
+            bridgeStop.lat,
+            bridgeStop.lon,
+            candidate.fromStop.lat,
+            candidate.fromStop.lon
+        )
+        val earliest = bridgeArrival + (walkMin + 2) * 60_000L
+        val departures = runCatching {
+            TransitApi.departures(
+                context = getApplication(),
+                city = candidate.direction.city,
+                stopId = candidate.fromStop.id,
+                routeId = candidate.direction.routeId,
+                routeShortName = candidate.direction.routeShort,
+                after = earliest
+            )
+        }.getOrNull().orEmpty()
+            .filter {
+                it.tripId in candidate.direction.tripIds ||
+                    candidate.direction.tripIds.isEmpty()
+            }
+            .filter { it.time >= earliest }
+        val next = departures.minByOrNull { it.time } ?: return null
+        val ride = (candidate.toStop.scheduledSeconds() -
+            candidate.fromStop.scheduledSeconds()).coerceAtLeast(0) / 60
+        return PlanLeg(
+            routeId = candidate.direction.routeId,
+            routeShort = candidate.direction.routeShort,
+            routeName = candidate.direction.routeName,
+            direction = candidate.direction.dir,
+            headsign = candidate.direction.headsign,
+            fromStop = candidate.fromStop,
+            toStop = candidate.toStop,
+            departure = next.time,
+            rideMinutes = ride,
+            live = next.live,
+            vehicleId = next.vehicleId,
+            routeColor = candidate.direction.routeColor,
+            routeTextColor = candidate.direction.routeTextColor
         )
     }
 
@@ -730,7 +1045,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         val departures = runCatching {
             TransitApi.departures(
                 context = getApplication(),
-                city = city,
+                city = direction.city,
                 stopId = candidate.originStop.id,
                 routeId = direction.routeId,
                 routeShortName = direction.routeShort
@@ -767,7 +1082,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             live = next.live,
             vehicleId = next.vehicleId,
             rideMinutes = ride,
-            city = city,
+            city = direction.city,
             routeColor = direction.routeColor,
             routeTextColor = direction.routeTextColor,
             arrivalTime = next.time + ride * 60_000L
@@ -798,6 +1113,13 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         val originStop: Stop,
         val destinationStop: Stop,
         val distance: Float
+    )
+
+    private data class LastLegCandidate(
+        val direction: IndexedDirection,
+        val fromStop: Stop,
+        val toStop: Stop,
+        val rideMinutes: Int
     )
 }
 

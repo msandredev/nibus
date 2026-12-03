@@ -2,7 +2,7 @@
 
 **Seu ônibus, ao vivo.** App Android de transporte público em tempo real, feito para dizer **que horas você precisa sair de casa** — e **qual ônibus pega perto de você** para chegar ao seu destino.
 
-Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**. Você não precisa escolher cidade: digite um endereço, terminal ou bairro e o app descobre sozinho onde buscar as linhas.
+Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**, inclusive viagens entre as duas cidades pela linha metropolitana **E21**. Você não precisa escolher cidade: digite um endereço, terminal ou bairro e o app descobre sozinho onde buscar as linhas.
 
 [![Download APK](https://img.shields.io/badge/Download-APK-B8FF3C?style=for-the-badge&logo=android&logoColor=07110B)](https://github.com/msandredev/nibus/releases/latest)
 
@@ -23,6 +23,9 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**.
 - **Destino primeiro**: digite um endereço, terminal, rua ou bairro. O app encontra as paradas próximas e mostra as linhas que passam perto de você e vão até lá.
 - **Sem escolher cidade**: a cidade é detectada pelo endereço e pela sua localização.
 - **Linhas diretas e com uma baldeação**, ordenadas pelo horário de chegada.
+- **Viagens entre São José dos Pinhais e Curitiba**: o app combina a linha local até o terminal, a metropolitana **E21** e a linha de Curitiba até o destino — com até duas baldeações.
+- **Abertura mais rápida**: o índice de paradas das duas cidades é carregado em segundo plano ao abrir o app.
+- **Permissões uma única vez**: localização e notificações são pedidas juntas na primeira abertura.
 - **Hora de sair** calculada com caminhada até o ponto + folga de segurança.
 - **Localização em tempo real**: recalcula a caminhada enquanto você se move e ordena as paradas mais próximas.
 - **Cor oficial da linha** nos badges, no mapa e nas opções — e **prefixo do veículo** quando disponível.
@@ -38,6 +41,7 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**.
 | --- | --- | --- |
 | São José dos Pinhais (PR) | Bus2/Mobilibus | ✅ Sim |
 | Curitiba (PR) | GTFS oficial da URBS | ⚠️ Opcional com código URBS |
+| SJP ↔ Curitiba | Linha metropolitana E21 (Viação São José) | ⚠️ Horário programado |
 
 ### Curitiba: o que existe de tempo real
 
@@ -53,6 +57,8 @@ Por isso o Nibus:
 2. Permite, **opcionalmente**, colar um **código URBS pessoal** em *Ajustes → Curitiba · Tempo real* para mostrar os veículos no mapa, respeitando o limite de uma consulta a cada 2 minutos.
 3. Não faz scraping de Cittamobi/Moovit e não inclui código de terceiros.
 
+Para ir de uma cidade à outra, o Nibus usa a **E21** entre o Terminal Central de São José dos Pinhais e o Terminal Boqueirão, em Curitiba. Os horários são os publicados pela Viação São José e não têm tempo real.
+
 ## Baixar e instalar
 
 1. Abra a página de **[Releases](https://github.com/msandredev/nibus/releases/latest)**.
@@ -67,8 +73,8 @@ Requisitos: Android 8.0 (API 26) ou superior.
 1. Toque em **“Digitar um destino”**.
 2. Digite um endereço, terminal, rua ou bairro. O primeiro resultado é selecionado automaticamente; use **“trocar”** para ver outras opções.
 3. O app detecta a cidade, busca as paradas próximas e mostra as linhas disponíveis.
-4. Toque em uma opção para acompanhar a primeira linha.
-5. Em **Ajustes**, permita a localização, configure a folga, os avisos automáticos e o widget.
+4. Toque em uma opção para acompanhar a primeira linha. Se o destino estiver na outra cidade, a opção inclui a linha metropolitana **E21**.
+5. Localização e notificações são pedidas na primeira abertura. Em **Ajustes**, configure a folga, os avisos automáticos e o widget.
 
 ### “Para onde?”
 
@@ -78,9 +84,9 @@ O Nibus combina:
 - um índice local de paradas de São José dos Pinhais e Curitiba;
 - paradas num raio de até 2 km da sua localização;
 - linhas que passam no ponto **antes** do destino no mesmo sentido;
-- **uma baldeação** com até 350 m de caminhada entre os pontos.
+- até **duas baldeações**; em viagens entre cidades, uma delas é a linha metropolitana **E21**.
 
-O índice é montado na primeira utilização e fica salvo no aparelho. Em Curitiba, o GTFS (~9 MB) é baixado uma vez e renovado a cada 30 dias.
+O índice é montado na primeira utilização e carregado em segundo plano nas aberturas seguintes. Em Curitiba, o GTFS (~9 MB) é baixado uma vez e renovado a cada 30 dias.
 
 ## Como compilar
 
@@ -116,6 +122,8 @@ cp keystore.properties.example keystore.properties
 
 **Curitiba:** GTFS público da URBS em `files.urbs.curitiba.pr.gov.br/google/google_transit.zip`. O tempo real de veículos é opcional e usa o código pessoal do usuário.
 
+**Conexão entre cidades:** linha metropolitana E21, com horários publicados pela Viação São José em `viacaosaojose.com.br/horarios-e-itinerarios`. É uma linha da rede metropolitana (AMEP), que não possui GTFS público; os horários podem mudar sem aviso.
+
 **Endereços:** busca via Nominatim/OpenStreetMap, limitada à região de Curitiba, com cache e limite de uma requisição por segundo. Nenhum endereço é enviado sem você iniciar a busca.
 
 O mapa usa o basemap escuro **Esri Dark Gray Canvas** (com atribuição) e não exige chave de API. Para redes com DNS quebrado (por exemplo, VPN com DNS próprio), o app resolve os hosts públicos por **DNS-over-HTTPS** como fallback.
@@ -141,9 +149,10 @@ app/src/main/java/br/dev/nibus/
 ## Limitações conhecidas
 
 - Curitiba usa horários programados; o tempo real só funciona com um código URBS pessoal.
-- A busca cobre linhas diretas e no máximo **uma baldeação**.
+- A busca cobre linhas diretas e no máximo **duas baldeações**; em viagens entre cidades, uma delas é a E21.
+- Os horários da E21 são os publicados pela Viação São José (atualizados em 18/04/2026), sem tempo real e sem serviço aos domingos no site da operadora. Podem mudar sem aviso.
 - A geocodificação usa Nominatim; endereços muito novos ou rurais podem não ser encontrados.
-- O índice de paradas é montado na primeira utilização e pode levar alguns segundos.
+- O índice de paradas é montado na primeira utilização e carregado em segundo plano nas aberturas seguintes.
 - Avisos em segundo plano podem atrasar em aparelhos com economia de bateria agressiva.
 - Em Android 12+, o alarme exato pode cair para um alarme inexato se a permissão não estiver disponível.
 

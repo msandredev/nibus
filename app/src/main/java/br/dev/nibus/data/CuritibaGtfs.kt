@@ -184,16 +184,16 @@ object CuritibaGtfs {
         context: Context,
         stopId: Long,
         routeId: Int,
-        routeShortName: String
+        routeShortName: String,
+        after: Long = System.currentTimeMillis()
     ): List<Departure> = withContext(Dispatchers.IO) {
         ensureImported(context)
         open(context).use { db ->
-            val now = System.currentTimeMillis()
-            val services = activeServices(db, now)
+            val services = activeServices(db, after)
             if (services.isEmpty()) return@withContext emptyList()
             val inClause = services.joinToString(",")
-            val nowSeconds = secondsOfDay(now)
-            val base = startOfDay(now)
+            val nowSeconds = secondsOfDay(after)
+            val base = startOfDay(after)
 
             buildList {
                 db.rawQuery(

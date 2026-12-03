@@ -1,20 +1,31 @@
 package br.dev.nibus
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import br.dev.nibus.data.City
+import br.dev.nibus.data.MetropolitanBridge
+import br.dev.nibus.data.Store
 import br.dev.nibus.data.TimeUtils
 import br.dev.nibus.notify.LeaveAlarm
+import br.dev.nibus.util.LocationUtils
 import br.dev.nibus.ui.HomeScreen
 import br.dev.nibus.ui.MapScreen
 import br.dev.nibus.ui.PlanScreen
@@ -51,6 +62,46 @@ fun App(vm: MainViewModel = viewModel()) {
         )
     }
     val context = LocalContext.current
+    val store = remember { Store(context) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        store.permissionsAsked = true
+        if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            granted[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        ) {
+            vm.onLocationPermissionGranted()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (store.permissionsAsked) {
+            if (LocationUtils.hasPermission(context)) {
+                vm.onLocationPermissionGranted()
+            }
+            return@LaunchedEffect
+        }
+        val permissions = buildList {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (!LocationUtils.hasPermission(context)) {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+        }
+        store.permissionsAsked = true
+        if (permissions.isEmpty()) {
+            vm.onLocationPermissionGranted()
+        } else {
+            permissionLauncher.launch(permissions.toTypedArray())
+        }
+    }
 
     LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         vm.setForeground(true)
@@ -95,21 +146,34 @@ fun App(vm: MainViewModel = viewModel()) {
         )
 
         Screen.Plan -> PlanScreen(
-            city = state.city,
             userLat = state.userLat,
             userLon = state.userLon,
             onLocationGranted = vm::onLocationPermissionGranted,
             onUse = { option ->
-                vm.usePlanOption(option)
-                val second = option.secondLeg
-                if (second != null) {
+                if (option.routeId == MetropolitanBridge.ROUTE_ID) {
                     Toast.makeText(
                         context,
-                        "Linha ${option.routeShort} ativada. Depois pegue a ${second.routeShort} em ${option.transferName}.",
+                        "A linha metropolitana E21 usa horário programado e não tem acompanhamento em tempo real.",
                         Toast.LENGTH_LONG
                     ).show()
+                } else {
+                    vm.usePlanOption(option)
+                    val second = option.secondLeg
+                    val third = option.thirdLeg
+                    when {
+                        third != null -> Toast.makeText(
+                            context,
+                            "Linha ${option.routeShort} ativada. Depois pegue a ${second?.routeShort} em ${option.transferName} e a ${third.routeShort} em ${option.transferName2}.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        second != null -> Toast.makeText(
+                            context,
+                            "Linha ${option.routeShort} ativada. Depois pegue a ${second.routeShort} em ${option.transferName}.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    screen = Screen.Home
                 }
-                screen = Screen.Home
             },
             onNavigate = navigate,
             initialQuery = planQuery,

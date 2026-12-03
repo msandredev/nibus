@@ -603,19 +603,19 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     GlassCard {
                         Text(
-                            "Nibus 0.4.1",
+                            "Nibus 0.5",
                             style = MaterialTheme.typography.titleLarge,
                             color = TextMain
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Previsões e posições em tempo real do transporte de São José dos Pinhais.",
+                            "Previsões e posições em tempo real do transporte de São José dos Pinhais e Curitiba.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextMuted
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "São José dos Pinhais usa a plataforma Bus2/Mobilibus (tempo real). Curitiba usa o GTFS oficial da URBS, com horários programados. Este é um projeto independente, não oficial, e os serviços podem mudar sem aviso.",
+                            "São José dos Pinhais usa a plataforma Bus2/Mobilibus (tempo real). Curitiba usa o GTFS oficial da URBS, com horários programados. A ligação entre as cidades usa a linha metropolitana E21, também com horário programado. Este é um projeto independente, não oficial, e os serviços podem mudar sem aviso.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextMuted.copy(alpha = 0.8f)
                         )

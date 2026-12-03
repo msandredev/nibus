@@ -9,7 +9,8 @@ data class IndexedDirection(
     val tripIds: Set<Long>,
     val stops: List<Stop>,
     val routeColor: String = "",
-    val routeTextColor: String = ""
+    val routeTextColor: String = "",
+    val city: City = City.SAO_JOSE
 )
 
 data class DestinationCandidate(
@@ -19,11 +20,13 @@ data class DestinationCandidate(
     val lat: Double,
     val lon: Double,
     val routes: List<String>,
-    val stopIds: List<Long> = listOf(stopId)
+    val stopIds: List<Long> = listOf(stopId),
+    val city: City = City.SAO_JOSE
 ) {
     val label: String get() = name.ifBlank { street }
     val subtitle: String
         get() = buildList {
+            add(city.label)
             if (street.isNotBlank() && street != name) add(street)
             add("${routes.size} linha(s)")
         }.joinToString(" · ")
@@ -42,7 +45,8 @@ data class PlanLeg(
     val live: Boolean,
     val vehicleId: String? = null,
     val routeColor: String = "",
-    val routeTextColor: String = ""
+    val routeTextColor: String = "",
+    val metropolitan: Boolean = false
 )
 
 data class PlanOption(
@@ -66,5 +70,8 @@ data class PlanOption(
     val secondLeg: PlanLeg? = null,
     val transferName: String? = null,
     val transferWalkMin: Int = 0,
+    val thirdLeg: PlanLeg? = null,
+    val transferName2: String? = null,
+    val transferWalkMin2: Int = 0,
     val arrivalTime: Long? = null
 )

@@ -103,6 +103,10 @@ class Store(context: Context) {
         get() = prefs.getString(KEY_URBS_CODE, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_URBS_CODE, value.trim()).apply()
 
+    var permissionsAsked: Boolean
+        get() = prefs.getBoolean(KEY_PERMISSIONS_ASKED, false)
+        set(value) = prefs.edit().putBoolean(KEY_PERMISSIONS_ASKED, value).apply()
+
     fun widgetSnapshot(): String? = prefs.getString(KEY_WIDGET, null)
 
     fun saveWidgetSnapshot(json: String?) {
@@ -126,5 +130,6 @@ class Store(context: Context) {
         const val KEY_WIDGET = "widget_snapshot"
         const val KEY_CITY = "city"
         const val KEY_URBS_CODE = "urbs_code"
+        const val KEY_PERMISSIONS_ASKED = "permissions_asked"
     }
 }

@@ -35,14 +35,17 @@ object TransitApi {
         city: City,
         stopId: Long,
         routeId: Int,
-        routeShortName: String
+        routeShortName: String,
+        after: Long = System.currentTimeMillis()
     ): List<Departure> = when (city) {
         City.SAO_JOSE -> MobilibusApi.departures(stopId, routeId, routeShortName)
+            .filter { it.time >= after - 45_000L }
         City.CURITIBA -> CuritibaGtfs.departures(
             context,
             stopId,
             routeId,
-            routeShortName
+            routeShortName,
+            after
         )
     }
 }

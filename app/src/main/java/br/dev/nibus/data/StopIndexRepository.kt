@@ -6,7 +6,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -21,6 +23,8 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object StopIndexRepository {
     private const val MAX_AGE_MS = 30L * 24L * 60L * 60L * 1000L
+    private val memory = java.util.concurrent.ConcurrentHashMap<String, List<IndexedDirection>>()
+    private val loadMutex = Mutex()
 
     suspend fun load(
         context: Context,
@@ -28,11 +32,27 @@ object StopIndexRepository {
         force: Boolean = false,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
     ): List<IndexedDirection> = withContext(Dispatchers.IO) {
-        val file = File(context.filesDir, "stop_index_${city.key}.tsv")
-        if (!force && file.exists()) {
-            val cached = read(file)
-            if (cached != null) return@withContext cached
+        if (!force) {
+            memory[city.key]?.let {
+                onProgress(it.size, it.size)
+                return@withContext it
+            }
         }
+        loadMutex.withLock {
+            if (!force) {
+                memory[city.key]?.let {
+                    onProgress(it.size, it.size)
+                    return@withLock it
+                }
+            }
+            val file = File(context.filesDir, "stop_index_${city.key}.tsv")
+            if (!force && file.exists()) {
+                val cached = read(file)
+                if (cached != null) {
+                    memory[city.key] = cached
+                    return@withLock cached
+                }
+            }
 
         val routes = TransitApi.routes(context, city)
         val total = routes.size
@@ -69,7 +89,8 @@ object StopIndexRepository {
                             tripIds = direction.tripIds,
                             stops = direction.stops,
                             routeColor = route.color.orEmpty(),
-                            routeTextColor = route.textColor.orEmpty()
+                            routeTextColor = route.textColor.orEmpty(),
+                            city = city
                         )
                     )
                 }
@@ -79,10 +100,15 @@ object StopIndexRepository {
             throw ApiException("Não foi possível mapear as paradas agora.")
         }
         write(file, indexed)
+        memory[city.key] = indexed
         indexed
+        }
     }
 
     private fun read(file: File): List<IndexedDirection>? = try {
+        val city = City.fromKey(
+            file.name.removePrefix("stop_index_").removeSuffix(".tsv")
+        )
         file.bufferedReader().use { reader ->
             val header = reader.readLine() ?: return null
             if (header != "NIBUS2") return null
@@ -109,7 +135,8 @@ object StopIndexRepository {
                         tripIds = tripIds,
                         stops = stops,
                         routeColor = m.getOrNull(7).orEmpty(),
-                        routeTextColor = m.getOrNull(8).orEmpty()
+                        routeTextColor = m.getOrNull(8).orEmpty(),
+                        city = city
                     )
                 )
             }
