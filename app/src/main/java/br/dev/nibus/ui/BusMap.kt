@@ -19,6 +19,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -101,6 +102,10 @@ fun BusMap(
     selectedVehicleId: String? = null,
     showLabels: Boolean = true,
     fitPadding: Int = 90,
+    timelinePoint: Pair<Double, Double>? = null,
+    timelineColor: String? = null,
+    timelineLabel: String? = null,
+    followPoint: Pair<Double, Double>? = null,
     onVehicleClick: ((Vehicle) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -122,6 +127,20 @@ fun BusMap(
             controller.setCenter(GeoPoint(-25.531, -49.203))
         }
     }
+
+    val timelineMarker = remember(map) { Marker(map) }
+    val timelineBackground = parseHexColor(timelineColor) ?: Lime
+    val timelineContent = routeBadgeContent(timelineBackground, null)
+    val timelineIcon = remember(timelineLabel, timelineColor) {
+        vehicleIcon(
+            context,
+            timelineLabel ?: "",
+            timelineBackground.toArgb(),
+            timelineContent.toArgb(),
+            selected = true
+        )
+    }
+    val currentTimelinePoint by rememberUpdatedState(timelinePoint)
 
     DisposableEffect(Unit) {
         map.onResume()
@@ -250,6 +269,14 @@ fun BusMap(
             map.overlays.add(user)
         }
 
+        currentTimelinePoint?.let { point ->
+            timelineMarker.position = GeoPoint(point.first, point.second)
+            timelineMarker.icon = timelineIcon
+            timelineMarker.setAnchor(0.5f, 1f)
+            timelineMarker.title = "Ônibus ${timelineLabel.orEmpty()}".trim()
+            map.overlays.add(timelineMarker)
+        }
+
         if (fitKey != lastFit && points.isNotEmpty()) {
             lastFit = fitKey
             try {
@@ -273,6 +300,31 @@ fun BusMap(
         map.invalidate()
     }
 
+    LaunchedEffect(timelinePoint, timelineIcon, timelineLabel) {
+        val point = timelinePoint
+        if (point == null) {
+            map.overlays.remove(timelineMarker)
+        } else {
+            timelineMarker.position = GeoPoint(point.first, point.second)
+            timelineMarker.icon = timelineIcon
+            timelineMarker.setAnchor(0.5f, 1f)
+            timelineMarker.title = "Ônibus ${timelineLabel.orEmpty()}".trim()
+            if (!map.overlays.contains(timelineMarker)) {
+                map.overlays.add(timelineMarker)
+            }
+        }
+        map.invalidate()
+    }
+
+    LaunchedEffect(followPoint) {
+        val point = followPoint ?: return@LaunchedEffect
+        map.controller.animateTo(
+            GeoPoint(point.first, point.second),
+            15.5,
+            280L
+        )
+    }
+
     Box(modifier = modifier) {
         AndroidView(
             factory = { map },
@@ -289,7 +341,7 @@ fun BusMap(
     }
 }
 
-private fun decodePolyline(encoded: String): List<GeoPoint> {
+fun decodePolyline(encoded: String): List<GeoPoint> {
     if (encoded.isBlank()) return emptyList()
     val poly = ArrayList<GeoPoint>()
     var index = 0

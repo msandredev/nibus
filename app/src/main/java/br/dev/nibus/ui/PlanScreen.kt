@@ -37,6 +37,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.MyLocation
@@ -45,6 +47,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import br.dev.nibus.PlanViewModel
 import br.dev.nibus.data.AddressResult
 import br.dev.nibus.data.DestinationCandidate
@@ -581,8 +586,82 @@ private fun PlanMapScreen(
 ) {
     var selectedIndex by androidx.compose.runtime.remember(options) { mutableStateOf(0) }
     var showItinerary by androidx.compose.runtime.remember { mutableStateOf(false) }
+    var progress by androidx.compose.runtime.remember(selectedIndex) { mutableStateOf(0f) }
+    var touching by androidx.compose.runtime.remember(selectedIndex) { mutableStateOf(false) }
+    var playing by androidx.compose.runtime.remember(selectedIndex) { mutableStateOf(false) }
+    var fitRequest by androidx.compose.runtime.remember(selectedIndex) { mutableStateOf(0) }
     val index = selectedIndex.coerceIn(0, options.lastIndex)
+    LaunchedEffect(selectedIndex) {
+        progress = 0f
+        touching = false
+        playing = false
+    }
+    LaunchedEffect(playing, selectedIndex) {
+        if (!playing) return@LaunchedEffect
+        while (playing && progress < 1f) {
+            delay(60)
+            progress = (progress + 0.006f).coerceAtMost(1f)
+        }
+        if (progress >= 1f) playing = false
+    }
     val option = options[index]
+    val routePoints = androidx.compose.runtime.remember(index, option) {
+        option.mapLegs.flatMap { leg ->
+            val decoded = leg.shape?.let {
+                decodePolyline(it).map { point -> point.latitude to point.longitude }
+            }?.takeIf { points ->
+                points.size >= 2 && points.all {
+                    it.first in -26.0..-24.0 && it.second in -50.0..-48.0
+                }
+            }
+            decoded ?: leg.points
+        }.fold(mutableListOf<Pair<Double, Double>>()) { acc, point ->
+            if (acc.isEmpty() || acc.last() != point) acc.add(point)
+            acc
+        }
+    }
+    val cumulative = androidx.compose.runtime.remember(routePoints) {
+        val distances = FloatArray(routePoints.size)
+        for (i in 1 until routePoints.size) {
+            distances[i] = distances[i - 1] + LocationUtils.distanceMeters(
+                routePoints[i - 1].first,
+                routePoints[i - 1].second,
+                routePoints[i].first,
+                routePoints[i].second
+            )
+        }
+        distances
+    }
+    val busPoint = androidx.compose.runtime.remember(progress, routePoints, cumulative) {
+        if (routePoints.isEmpty()) {
+            null
+        } else if (routePoints.size == 1) {
+            routePoints.first()
+        } else {
+            val total = cumulative.last()
+            val target = total * progress.coerceIn(0f, 1f)
+            var segment = cumulative.indexOfFirst { it >= target }
+            if (segment <= 0) segment = 1
+            val previousDistance = cumulative[segment - 1]
+            val segmentLength = cumulative[segment] - previousDistance
+            val fraction = if (segmentLength > 0f) {
+                ((target - previousDistance) / segmentLength).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val a = routePoints[segment - 1]
+            val b = routePoints[segment]
+            (a.first + (b.first - a.first) * fraction) to
+                (a.second + (b.second - a.second) * fraction)
+        }
+    }
+    val startTime = option.nextTime ?: option.leaveAt ?: System.currentTimeMillis()
+    val endTime = option.arrivalTime ?: startTime
+    val timelineTime = if (endTime > startTime) {
+        startTime + ((endTime - startTime) * progress).toLong()
+    } else {
+        startTime
+    }
     val polylines = androidx.compose.runtime.remember(options, index) {
         buildList {
             options.forEachIndexed { i, item ->
@@ -640,8 +719,12 @@ private fun PlanMapScreen(
             userLon = userLon,
             modifier = Modifier.fillMaxSize(),
             interactive = true,
-            fitKey = "plan-map-$index-${option.routeShort}-${option.destinationStop.id}",
-            fitPadding = 260
+            fitKey = "plan-map-$index-${option.routeShort}-${option.destinationStop.id}-$fitRequest",
+            fitPadding = 260,
+            timelinePoint = busPoint,
+            timelineColor = option.routeColor,
+            timelineLabel = option.routeShort,
+            followPoint = if (touching || playing) busPoint else null
         )
 
         Box(
@@ -695,6 +778,84 @@ private fun PlanMapScreen(
                 .padding(horizontal = 12.dp, vertical = 12.dp)
                 .fillMaxWidth()
         ) {
+            GlassCard(padding = 10.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Lime.copy(alpha = 0.12f))
+                            .clickable {
+                                if (progress >= 1f) progress = 0f
+                                playing = !playing
+                                touching = true
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (playing) "Pausar" else "Reproduzir",
+                            tint = Lime,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Slider(
+                        value = progress,
+                        onValueChange = {
+                            progress = it
+                            touching = true
+                            playing = false
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = Lime,
+                            activeTrackColor = Lime,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.12f)
+                        )
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            TimeUtils.formatTime(timelineTime),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Lime
+                        )
+                        Text(
+                            "no trajeto",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Deslize para acompanhar o ônibus pela rota",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                    if (touching) {
+                        Text(
+                            "rota completa",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Mint,
+                            modifier = Modifier
+                                .clickable {
+                                    progress = 0f
+                                    touching = false
+                                    playing = false
+                                    fitRequest++
+                                }
+                                .padding(start = 8.dp, top = 4.dp, bottom = 4.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(options.take(8)) { i, item ->
                     val selected = i == index
