@@ -100,6 +100,7 @@ fun MapScreen(
             modifier = Modifier.fillMaxSize(),
             interactive = true,
             fitKey = "map-${filter.orEmpty()}-${vehicles.size}",
+            fitPadding = 170,
             selectedVehicleId = details?.vehicle?.id,
             showLabels = filter != null,
             onVehicleClick = onVehicleClick

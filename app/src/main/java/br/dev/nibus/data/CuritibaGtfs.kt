@@ -35,6 +35,7 @@ object CuritibaGtfs {
     private const val GTFS_URL =
         "https://files.urbs.curitiba.pr.gov.br/google/google_transit.zip"
     private const val CACHE_MS = 30L * 24L * 60L * 60L * 1000L
+    private const val SCHEMA_VERSION = 2
 
     private val mutex = Mutex()
     private val zone: TimeZone = TimeZone.getTimeZone("GMT-03:00")
@@ -60,7 +61,10 @@ object CuritibaGtfs {
                 SQLiteDatabase.OPEN_READONLY
             ).use { db ->
                 val imported = meta(db, "imported_at")
-                imported > 0 && System.currentTimeMillis() - imported < CACHE_MS
+                val schema = meta(db, "schema_version")
+                schema >= SCHEMA_VERSION &&
+                    imported > 0 &&
+                    System.currentTimeMillis() - imported < CACHE_MS
             }
         } catch (_: Exception) {
             false
@@ -119,7 +123,7 @@ object CuritibaGtfs {
                     while (dirs.moveToNext()) {
                         val direction = dirs.getInt(0)
                         db.rawQuery(
-                            "SELECT t.trip_id, t.headsign, COUNT(st.stop_id) AS c " +
+                            "SELECT t.trip_id, t.headsign, t.shape_id, COUNT(st.stop_id) AS c " +
                                 "FROM trips t JOIN stop_times st ON st.trip_id=t.trip_id " +
                                 "WHERE t.route_id=? AND t.direction=? " +
                                 "AND t.service_id IN ($inClause) " +
@@ -130,6 +134,7 @@ object CuritibaGtfs {
                             if (!trip.moveToFirst()) return@use
                             val tripId = trip.getLong(0)
                             val headsign = trip.getString(1).orEmpty()
+                            val shapeId = trip.getString(2).orEmpty()
                             val stops = mutableListOf<Stop>()
                             db.rawQuery(
                                 "SELECT st.stop_id, st.seq, st.departure, " +
@@ -164,12 +169,27 @@ object CuritibaGtfs {
                                 while (ids.moveToNext()) tripIds.add(ids.getLong(0))
                             }
 
+                            val shapePoints = mutableListOf<Pair<Double, Double>>()
+                            if (shapeId.isNotBlank()) {
+                                db.rawQuery(
+                                    "SELECT lat, lon FROM shapes WHERE shape_id=? " +
+                                        "ORDER BY seq",
+                                    arrayOf(shapeId)
+                                ).use { points ->
+                                    while (points.moveToNext()) {
+                                        shapePoints.add(
+                                            points.getDouble(0) to points.getDouble(1)
+                                        )
+                                    }
+                                }
+                            }
                             result.add(
                                 RouteDirection(
                                     dir = direction,
                                     headsign = headsign.ifBlank { "Direção ${direction + 1}" },
                                     stops = stops,
-                                    shape = null,
+                                    shape = shapePoints.takeIf { it.size >= 2 }
+                                        ?.let { encodePolyline(it) },
                                     tripIds = tripIds
                                 )
                             )
@@ -317,6 +337,7 @@ object CuritibaGtfs {
                 }
                 createIndexes(db)
                 putMeta(db, "imported_at", System.currentTimeMillis().toString())
+                putMeta(db, "schema_version", SCHEMA_VERSION.toString())
                 db.execSQL("PRAGMA synchronous=NORMAL")
             } catch (e: Exception) {
                 android.util.Log.e("NibusCwb", "import failed", e)
@@ -360,7 +381,8 @@ object CuritibaGtfs {
     private fun createSchema(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE routes(route_id INTEGER PRIMARY KEY, short_name TEXT, long_name TEXT, color TEXT, text_color TEXT, type INTEGER)")
         db.execSQL("CREATE TABLE stops(stop_id INTEGER PRIMARY KEY, code TEXT, name TEXT, lat REAL, lon REAL)")
-        db.execSQL("CREATE TABLE trips(trip_id INTEGER PRIMARY KEY, route_id INTEGER, service_id INTEGER, direction INTEGER, headsign TEXT)")
+        db.execSQL("CREATE TABLE trips(trip_id INTEGER PRIMARY KEY, route_id INTEGER, service_id INTEGER, direction INTEGER, headsign TEXT, shape_id TEXT)")
+        db.execSQL("CREATE TABLE shapes(shape_id TEXT, seq INTEGER, lat REAL, lon REAL)")
         db.execSQL("CREATE TABLE stop_times(trip_id INTEGER, stop_id INTEGER, seq INTEGER, departure INTEGER)")
         db.execSQL("CREATE TABLE calendar(service_id INTEGER PRIMARY KEY, mon INTEGER, tue INTEGER, wed INTEGER, thu INTEGER, fri INTEGER, sat INTEGER, sun INTEGER, start_date TEXT, end_date TEXT)")
         db.execSQL("CREATE TABLE calendar_dates(service_id INTEGER, date TEXT, exception INTEGER)")
@@ -371,6 +393,7 @@ object CuritibaGtfs {
         db.execSQL("CREATE INDEX idx_st_trip ON stop_times(trip_id, seq)")
         db.execSQL("CREATE INDEX idx_st_stop ON stop_times(stop_id, departure)")
         db.execSQL("CREATE INDEX idx_trips_route ON trips(route_id, direction, service_id)")
+        db.execSQL("CREATE INDEX idx_shapes_id ON shapes(shape_id, seq)")
     }
 
     private fun parseZip(zip: File, db: SQLiteDatabase) {
@@ -380,7 +403,8 @@ object CuritibaGtfs {
                 val name = entry.name.substringAfterLast('/')
                 if (name in setOf(
                         "stops.txt", "routes.txt", "trips.txt",
-                        "stop_times.txt", "calendar.txt", "calendar_dates.txt"
+                        "stop_times.txt", "calendar.txt", "calendar_dates.txt",
+                        "shapes.txt"
                     )
                 ) {
                     val reader = BufferedReader(InputStreamReader(zis, Charsets.UTF_8))
@@ -392,6 +416,7 @@ object CuritibaGtfs {
                         "stop_times.txt" -> importStopTimes(db, reader, header)
                         "calendar.txt" -> importCalendar(db, reader, header)
                         "calendar_dates.txt" -> importCalendarDates(db, reader, header)
+                        "shapes.txt" -> importShapes(db, reader, header)
                     }
                 }
                 zis.closeEntry()
@@ -439,7 +464,7 @@ object CuritibaGtfs {
     }
 
     private fun importTrips(db: SQLiteDatabase, reader: BufferedReader, h: Map<String, Int>) {
-        val stmt = db.compileStatement("INSERT INTO trips(trip_id, route_id, service_id, direction, headsign) VALUES(?,?,?,?,?)")
+        val stmt = db.compileStatement("INSERT INTO trips(trip_id, route_id, service_id, direction, headsign, shape_id) VALUES(?,?,?,?,?,?)")
         reader.forEachLineNoClose { line ->
             val row = parseCsv(line)
             val tripId = row.getOrNull(h["trip_id"] ?: -1)?.toLongOrNull() ?: return@forEachLineNoClose
@@ -450,6 +475,7 @@ object CuritibaGtfs {
             stmt.bindLong(3, row.getOrNull(h["service_id"] ?: -1)?.toLongOrNull() ?: 0L)
             stmt.bindLong(4, row.getOrNull(h["direction_id"] ?: -1)?.toIntOrNull()?.toLong() ?: 0L)
             stmt.bindString(5, row.getOrNull(h["trip_headsign"] ?: -1).orEmpty())
+            stmt.bindString(6, row.getOrNull(h["shape_id"] ?: -1).orEmpty())
             stmt.executeInsert()
         }
     }
@@ -466,6 +492,27 @@ object CuritibaGtfs {
             stmt.bindLong(2, stopId)
             stmt.bindLong(3, row.getOrNull(h["stop_sequence"] ?: -1)?.toIntOrNull()?.toLong() ?: 0L)
             stmt.bindLong(4, departure.toLong())
+            stmt.executeInsert()
+        }
+    }
+
+    private fun importShapes(db: SQLiteDatabase, reader: BufferedReader, h: Map<String, Int>) {
+        val stmt = db.compileStatement(
+            "INSERT INTO shapes(shape_id, seq, lat, lon) VALUES(?,?,?,?)"
+        )
+        reader.forEachLineNoClose { line ->
+            val row = parseCsv(line)
+            val shapeId = row.getOrNull(h["shape_id"] ?: -1)?.trim().orEmpty()
+            if (shapeId.isBlank()) return@forEachLineNoClose
+            val lat = row.getOrNull(h["shape_pt_lat"] ?: -1)?.toDoubleOrNull()
+                ?: return@forEachLineNoClose
+            val lon = row.getOrNull(h["shape_pt_lon"] ?: -1)?.toDoubleOrNull()
+                ?: return@forEachLineNoClose
+            stmt.clearBindings()
+            stmt.bindString(1, shapeId)
+            stmt.bindLong(2, row.getOrNull(h["shape_pt_sequence"] ?: -1)?.toIntOrNull()?.toLong() ?: 0L)
+            stmt.bindDouble(3, lat)
+            stmt.bindDouble(4, lon)
             stmt.executeInsert()
         }
     }
@@ -498,6 +545,30 @@ object CuritibaGtfs {
             stmt.bindLong(3, row.getOrNull(h["exception_type"] ?: -1)?.toIntOrNull()?.toLong() ?: 0L)
             stmt.executeInsert()
         }
+    }
+
+    private fun encodePolyline(points: List<Pair<Double, Double>>): String {
+        val sb = StringBuilder()
+        var lastLat = 0
+        var lastLon = 0
+        points.forEach { (lat, lon) ->
+            val ilat = Math.round(lat * 1e5).toInt()
+            val ilon = Math.round(lon * 1e5).toInt()
+            encodeValue(ilat - lastLat, sb)
+            encodeValue(ilon - lastLon, sb)
+            lastLat = ilat
+            lastLon = ilon
+        }
+        return sb.toString()
+    }
+
+    private fun encodeValue(value: Int, sb: StringBuilder) {
+        var v = if (value < 0) (value shl 1).inv() else (value shl 1)
+        while (v >= 0x20) {
+            sb.append(((0x20 or (v and 0x1f)) + 63).toChar())
+            v = v shr 5
+        }
+        sb.append((v + 63).toChar())
     }
 
     private fun activeServices(db: SQLiteDatabase, now: Long): Set<Int> {

@@ -113,7 +113,7 @@ object StopIndexRepository {
         )
         file.bufferedReader().use { reader ->
             val header = reader.readLine() ?: return null
-            if (header != "NIBUS4") return null
+            if (header != "NIBUS5") return null
             val builtAt = reader.readLine()?.toLongOrNull() ?: return null
             if (System.currentTimeMillis() - builtAt > MAX_AGE_MS) return null
 
@@ -187,7 +187,7 @@ object StopIndexRepository {
 
     private fun write(file: File, directions: List<IndexedDirection>) {
         file.bufferedWriter().use { writer ->
-            writer.write("NIBUS4")
+            writer.write("NIBUS5")
             writer.newLine()
             writer.write(System.currentTimeMillis().toString())
             writer.newLine()

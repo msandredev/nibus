@@ -31,7 +31,7 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**,
 - **Busca na tela inicial**: digite o endereço direto na Início; o app mostra os endereços encontrados e depois as opções de rota.
 - **Mapa ao vivo na tela inicial**: mapa grande com todos os veículos da cidade, com filtro por linha.
 - **Toque em um ônibus**: veja a linha, o trajeto, o sentido e os próximos horários no ponto para decidir se pega agora ou espera outro.
-- **Opções de rota no mapa**: depois de escolher o endereço, o mapa ocupa quase a tela inteira e desenha cada linha da rota na sua cor. A opção escolhida fica destacada e as outras aparecem mais suaves para comparar.
+- **Opções de rota no mapa**: depois de escolher o endereço, o mapa ocupa quase a tela inteira e desenha cada linha da rota na sua cor. A opção escolhida fica destacada e as outras aparecem mais suaves para comparar. As linhas de Curitiba usam o traçado oficial do GTFS (`shapes.txt`), seguindo as ruas; ao trocar de rota, o mapa anima o zoom para caber o percurso na tela.
 - **Endereço exato**: a busca aceita rua, número, bairro ou terminal e lista os endereços encontrados para você escolher o ponto certo — não só paradas de ônibus.
 - **Linhas perto do destino**: quando não há uma rota completa no momento, o app mostra as linhas que passam perto do endereço, com a caminhada até cada ponto.
 - **Opções de caminhada**: cada rota mostra os minutos e a distância em metros até o ponto, com alternativas em ruas próximas. Nas baldeações sem integração, o app mostra quanto você precisa andar até o outro ponto.
@@ -104,7 +104,9 @@ O Nibus combina:
 - até **duas baldeações**; em viagens entre cidades, uma delas é uma linha metropolitana;
 - baldeações a pé de até 600 m quando não há integração entre os pontos.
 
-O índice é montado na primeira utilização e carregado em segundo plano nas aberturas seguintes. Em Curitiba, o GTFS (~9 MB) é baixado uma vez e renovado a cada 30 dias. No mapa de rotas, as linhas locais usam o traçado/paradas da linha; as linhas metropolitanas de ligação aparecem como uma reta entre os terminais. Para o traçado completo e os veículos ao vivo de uma linha específica, use **“Ver no mapa”**.
+O índice é montado na primeira utilização e carregado em segundo plano nas aberturas seguintes. Em Curitiba, o GTFS (~9 MB, agora incluindo `shapes.txt`) é baixado uma vez e renovado a cada 30 dias. No mapa de rotas, as linhas locais usam o traçado oficial da linha; as linhas metropolitanas de ligação aparecem como uma reta entre os terminais. Para o traçado completo e os veículos ao vivo de uma linha específica, use **“Ver veículos”**.
+
+Na primeira abertura depois de atualizar para a 0.9.1, o GTFS de Curitiba é reimportado uma vez para incluir os traçados (`shapes.txt`) e o índice é reconstruído. Isso pode levar alguns segundos; depois fica salvo no aparelho.
 
 ## Como compilar
 

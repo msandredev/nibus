@@ -632,7 +632,8 @@ private fun PlanMapScreen(
             userLon = userLon,
             modifier = Modifier.fillMaxSize(),
             interactive = true,
-            fitKey = "plan-map-$index-${option.routeShort}-${option.destinationStop.id}"
+            fitKey = "plan-map-$index-${option.routeShort}-${option.destinationStop.id}",
+            fitPadding = 260
         )
 
         Box(

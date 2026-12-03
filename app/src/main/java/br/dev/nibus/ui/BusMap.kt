@@ -100,6 +100,7 @@ fun BusMap(
     fitKey: String = "",
     selectedVehicleId: String? = null,
     showLabels: Boolean = true,
+    fitPadding: Int = 90,
     onVehicleClick: ((Vehicle) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -254,8 +255,15 @@ fun BusMap(
             try {
                 val box = BoundingBox.fromGeoPoints(points)
                 map.post {
-                    map.zoomToBoundingBox(box, false, 90)
-                    if (points.size < 3) map.controller.setZoom(15.5)
+                    if (points.size < 3) {
+                        map.controller.animateTo(
+                            GeoPoint(box.centerLatitude, box.centerLongitude),
+                            15.5,
+                            650L
+                        )
+                    } else {
+                        map.zoomToBoundingBox(box, true, fitPadding)
+                    }
                 }
             } catch (_: Exception) {
                 // Keep the default view.
