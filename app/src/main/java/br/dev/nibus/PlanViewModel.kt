@@ -13,6 +13,7 @@ import br.dev.nibus.data.MetropolitanLine
 import br.dev.nibus.data.NearbyStopInfo
 import br.dev.nibus.data.NextBus
 import br.dev.nibus.data.PlanLeg
+import br.dev.nibus.data.PlanMapLeg
 import br.dev.nibus.data.PlanOption
 import br.dev.nibus.data.Store
 import br.dev.nibus.data.StopIndexRepository
@@ -715,7 +716,23 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 candidate.transferIn.lat,
                 candidate.transferIn.lon
             ),
-            arrivalTime = arrival
+            arrivalTime = arrival,
+            mapLegs = listOf(
+                PlanMapLeg(
+                    routeShort = candidate.leg1.routeShort,
+                    color = candidate.leg1.routeColor,
+                    textColor = candidate.leg1.routeTextColor,
+                    points = legPoints(candidate.leg1, candidate.origin.stop, candidate.transferOut),
+                    shape = candidate.leg1.shape
+                ),
+                PlanMapLeg(
+                    routeShort = candidate.leg2.routeShort,
+                    color = candidate.leg2.routeColor,
+                    textColor = candidate.leg2.routeTextColor,
+                    points = legPoints(candidate.leg2, candidate.transferIn, candidate.destinationStop),
+                    shape = candidate.leg2.shape
+                )
+            )
         )
     }
 
@@ -949,6 +966,33 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             ).joinToString("-")
             if (!seen.add(key)) return
             val arrival = last.departure + last.rideMinutes * 60_000L
+            val lastCandidate = lastCandidates.firstOrNull {
+                it.direction.routeId == last.routeId &&
+                    it.fromStop.id == last.fromStop.id &&
+                    it.toStop.id == last.toStop.id
+            }
+            val lastPoints = lastCandidate?.let {
+                legPoints(it.direction, it.fromStop, it.toStop)
+            } ?: listOf(
+                last.fromStop.lat to last.fromStop.lon,
+                last.toStop.lat to last.toStop.lon
+            )
+            val bridgeMapLeg = PlanMapLeg(
+                routeShort = line.shortName,
+                color = line.color,
+                textColor = line.textColor,
+                points = listOf(
+                    fromStop.lat to fromStop.lon,
+                    toStop.lat to toStop.lon
+                )
+            )
+            val lastMapLeg = PlanMapLeg(
+                routeShort = last.routeShort,
+                color = last.routeColor,
+                textColor = last.routeTextColor,
+                points = lastPoints,
+                shape = lastCandidate?.direction?.shape
+            )
             out.add(
                 if (first != null) {
                     PlanOption(
@@ -982,7 +1026,8 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                         transferName2 = last.fromStop.title,
                         transferWalkMin2 = lastWalk,
                         transferDistanceMeters2 = lastWalkMeters,
-                        arrivalTime = arrival
+                        arrivalTime = arrival,
+                        mapLegs = first.mapLegs + bridgeMapLeg + lastMapLeg
                     )
                 } else {
                     PlanOption(
@@ -1007,7 +1052,8 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                         transferName = toStop.title,
                         transferWalkMin = lastWalk,
                         transferDistanceMeters = lastWalkMeters,
-                        arrivalTime = arrival
+                        arrivalTime = arrival,
+                        mapLegs = listOf(bridgeMapLeg, lastMapLeg)
                     )
                 }
             )
@@ -1145,7 +1191,16 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             city = direction.city,
             routeColor = direction.routeColor,
             routeTextColor = direction.routeTextColor,
-            arrivalTime = next.time + ride * 60_000L
+            arrivalTime = next.time + ride * 60_000L,
+            mapLegs = listOf(
+                PlanMapLeg(
+                    routeShort = direction.routeShort,
+                    color = direction.routeColor,
+                    textColor = direction.routeTextColor,
+                    points = legPoints(direction, candidate.originStop, candidate.destinationStop),
+                    shape = direction.shape
+                )
+            )
         )
     }
 
@@ -1174,6 +1229,21 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         val destinationStop: Stop,
         val distance: Float
     )
+
+    private fun legPoints(
+        direction: IndexedDirection,
+        from: Stop,
+        to: Stop
+    ): List<Pair<Double, Double>> {
+        val fromIndex = direction.stops.indexOfFirst { it.id == from.id }
+        val toIndex = direction.stops.indexOfFirst { it.id == to.id }
+        val slice = if (fromIndex >= 0 && toIndex >= fromIndex) {
+            direction.stops.subList(fromIndex, toIndex + 1)
+        } else {
+            listOf(from, to)
+        }
+        return slice.map { it.lat to it.lon }
+    }
 
     private data class LastLegCandidate(
         val direction: IndexedDirection,

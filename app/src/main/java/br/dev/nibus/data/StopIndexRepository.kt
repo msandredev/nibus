@@ -1,6 +1,7 @@
 package br.dev.nibus.data
 
 import android.content.Context
+import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -90,7 +91,8 @@ object StopIndexRepository {
                             stops = direction.stops,
                             routeColor = route.color.orEmpty(),
                             routeTextColor = route.textColor.orEmpty(),
-                            city = city
+                            city = city,
+                            shape = direction.shape
                         )
                     )
                 }
@@ -111,7 +113,7 @@ object StopIndexRepository {
         )
         file.bufferedReader().use { reader ->
             val header = reader.readLine() ?: return null
-            if (header != "NIBUS2") return null
+            if (header != "NIBUS4") return null
             val builtAt = reader.readLine()?.toLongOrNull() ?: return null
             if (System.currentTimeMillis() - builtAt > MAX_AGE_MS) return null
 
@@ -136,7 +138,12 @@ object StopIndexRepository {
                         stops = stops,
                         routeColor = m.getOrNull(7).orEmpty(),
                         routeTextColor = m.getOrNull(8).orEmpty(),
-                        city = city
+                        city = city,
+                        shape = m.getOrNull(9)?.takeIf { it.isNotBlank() }?.let {
+                            runCatching {
+                                String(Base64.decode(it, Base64.NO_WRAP))
+                            }.getOrNull()
+                        }
                     )
                 )
             }
@@ -180,7 +187,7 @@ object StopIndexRepository {
 
     private fun write(file: File, directions: List<IndexedDirection>) {
         file.bufferedWriter().use { writer ->
-            writer.write("NIBUS2")
+            writer.write("NIBUS4")
             writer.newLine()
             writer.write(System.currentTimeMillis().toString())
             writer.newLine()
@@ -195,7 +202,11 @@ object StopIndexRepository {
                         escape(direction.headsign),
                         direction.tripIds.joinToString(","),
                         escape(direction.routeColor),
-                        escape(direction.routeTextColor)
+                        escape(direction.routeTextColor),
+                        Base64.encodeToString(
+                            direction.shape.orEmpty().toByteArray(),
+                            Base64.NO_WRAP
+                        )
                     ).joinToString("|")
                 )
                 writer.newLine()

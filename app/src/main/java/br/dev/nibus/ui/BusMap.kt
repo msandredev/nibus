@@ -73,6 +73,14 @@ private val darkTiles = object : OnlineTileSourceBase(
     }
 }
 
+data class MapPolyline(
+    val points: List<Pair<Double, Double>>,
+    val color: Int,
+    val width: Float = 8f,
+    val shape: String? = null,
+    val includeInFit: Boolean = true
+)
+
 @Composable
 fun BusMap(
     vehicles: List<Vehicle>,
@@ -84,6 +92,7 @@ fun BusMap(
     routes: List<BusRoute> = emptyList(),
     shape: String?,
     extraPolyline: List<Pair<Double, Double>> = emptyList(),
+    polylines: List<MapPolyline> = emptyList(),
     userLat: Double?,
     userLon: Double?,
     modifier: Modifier = Modifier,
@@ -130,7 +139,7 @@ fun BusMap(
 
     LaunchedEffect(
         vehicles, stops, selectedStop?.stopId, shape, userLat, userLon,
-        selectedVehicleId, routes, routeShort, showLabels, extraPolyline
+        selectedVehicleId, routes, routeShort, showLabels, extraPolyline, polylines
     ) {
         map.overlays.clear()
 
@@ -144,6 +153,25 @@ fun BusMap(
             }
             map.overlays.add(preview)
             extraPolyline.forEach { points.add(GeoPoint(it.first, it.second)) }
+        }
+
+        polylines.forEach { line ->
+            val decoded = line.shape?.let { decodePolyline(it) }
+                ?.takeIf { pts ->
+                    pts.size >= 2 && pts.all {
+                        it.latitude in -26.0..-24.0 && it.longitude in -50.0..-48.0
+                    }
+                }
+            val linePoints = decoded
+                ?: line.points.takeIf { it.size >= 2 }?.map { GeoPoint(it.first, it.second) }
+                ?: return@forEach
+            val polyline = Polyline(map).apply {
+                setPoints(linePoints)
+                color = line.color
+                width = line.width
+            }
+            map.overlays.add(polyline)
+            if (line.includeInFit) points.addAll(linePoints)
         }
 
         val shapePoints = shape?.let { decodePolyline(it) }.orEmpty()

@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AltRoute
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.MyLocation
@@ -47,7 +48,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -129,6 +132,19 @@ fun PlanScreen(
         if (autoSelect && selected == null && state.addresses.isNotEmpty()) {
             vm.selectAddress(state.addresses.first())
         }
+    }
+
+    if (selected != null && state.options.isNotEmpty()) {
+        PlanMapScreen(
+            destination = selected,
+            options = state.options,
+            onBack = { vm.clearDestination() },
+            onUse = onUse,
+            onMapOption = onMapOption,
+            userLat = state.originLat ?: userLat,
+            userLon = state.originLon ?: userLon
+        )
+        return
     }
 
     AppBackground {
@@ -543,6 +559,264 @@ private fun DestinationRow(candidate: DestinationCandidate, onClick: () -> Unit)
             tint = TextMuted,
             modifier = Modifier.size(20.dp)
         )
+    }
+}
+
+@Composable
+private fun PlanMapScreen(
+    destination: DestinationCandidate,
+    options: List<PlanOption>,
+    onBack: () -> Unit,
+    onUse: (PlanOption) -> Unit,
+    onMapOption: (PlanOption) -> Unit,
+    userLat: Double?,
+    userLon: Double?
+) {
+    var selectedIndex by androidx.compose.runtime.remember(options) { mutableStateOf(0) }
+    val index = selectedIndex.coerceIn(0, options.lastIndex)
+    val option = options[index]
+    val polylines = androidx.compose.runtime.remember(options, index) {
+        buildList {
+            options.forEachIndexed { i, item ->
+                if (i != index) {
+                    item.mapLegs.forEach { leg ->
+                        if (leg.points.size >= 2) {
+                            add(
+                                MapPolyline(
+                                    points = leg.points,
+                                    color = (parseHexColor(leg.color) ?: Lime)
+                                        .copy(alpha = 0.22f).toArgb(),
+                                    width = 5f,
+                                    shape = leg.shape,
+                                    includeInFit = false
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            option.mapLegs.forEach { leg ->
+                if (leg.points.size >= 2) {
+                    add(
+                        MapPolyline(
+                            points = leg.points,
+                            color = (parseHexColor(leg.color) ?: Lime).toArgb(),
+                            width = 11f,
+                            shape = leg.shape
+                        )
+                    )
+                }
+            }
+        }
+    }
+    val stops = listOfNotNull(
+        option.originStop,
+        option.secondLeg?.fromStop,
+        option.secondLeg?.toStop,
+        option.thirdLeg?.fromStop,
+        option.thirdLeg?.toStop,
+        option.destinationStop
+    ).distinctBy { it.id }
+
+    Box(modifier = Modifier.fillMaxSize().background(Ink)) {
+        BusMap(
+            vehicles = emptyList(),
+            stops = stops,
+            selectedStop = null,
+            routeShort = option.routeShort,
+            routeColor = option.routeColor,
+            routeTextColor = option.routeTextColor,
+            shape = null,
+            polylines = polylines,
+            userLat = userLat,
+            userLon = userLon,
+            modifier = Modifier.fillMaxSize(),
+            interactive = true,
+            fitKey = "plan-map-$index-${option.routeShort}-${option.destinationStop.id}"
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(170.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Ink.copy(alpha = 0.95f), Color.Transparent)
+                    )
+                )
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconAction(Icons.Rounded.ArrowBack, "Voltar", onBack)
+            Spacer(Modifier.width(9.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    destination.label,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextMain,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${destination.city.label} · ${options.size} opções",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+            }
+            Text(
+                "trocar",
+                style = MaterialTheme.typography.labelLarge,
+                color = Lime,
+                modifier = Modifier
+                    .clickable(onClick = onBack)
+                    .padding(8.dp)
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .fillMaxWidth()
+        ) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(options.take(8)) { i, item ->
+                    val selected = i == index
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) Lime else Ink.copy(alpha = 0.88f))
+                            .border(
+                                1.dp,
+                                if (selected) Lime else Color.White.copy(alpha = 0.16f),
+                                RoundedCornerShape(50)
+                            )
+                            .clickable { selectedIndex = i }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Rota ${i + 1}" +
+                                (item.arrivalTime?.let { " · ${TimeUtils.formatTime(it)}" }
+                                    ?: ""),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) Ink else TextMain
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            GlassCard(padding = 12.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RouteNumber(
+                            option.routeShort,
+                            background = routeBadgeBackground(option.routeColor),
+                            contentColor = routeBadgeContent(
+                                routeBadgeBackground(option.routeColor),
+                                option.routeTextColor
+                            )
+                        )
+                        option.secondLeg?.let { leg ->
+                            Text(" → ", color = TextMuted)
+                            RouteNumber(
+                                leg.routeShort,
+                                background = routeBadgeBackground(leg.routeColor),
+                                contentColor = routeBadgeContent(
+                                    routeBadgeBackground(leg.routeColor),
+                                    leg.routeTextColor
+                                )
+                            )
+                        }
+                        option.thirdLeg?.let { leg ->
+                            Text(" → ", color = TextMuted)
+                            RouteNumber(
+                                leg.routeShort,
+                                background = routeBadgeBackground(leg.routeColor),
+                                contentColor = routeBadgeContent(
+                                    routeBadgeBackground(leg.routeColor),
+                                    leg.routeTextColor
+                                )
+                            )
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            option.arrivalTime?.let { TimeUtils.formatTime(it) } ?: "--:--",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = Lime
+                        )
+                        Text(
+                            "chegada",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = buildString {
+                        append("Ande ${option.walkMin} min · ")
+                        append(LocationUtils.formatDistance(option.distanceMeters))
+                        append(" até ${option.originStop.title}")
+                        val transfers = listOfNotNull(option.secondLeg, option.thirdLeg).size
+                        if (transfers > 0) {
+                            append(" · $transfers baldeação")
+                            if (transfers > 1) append("ões")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .clickable { onMapOption(option) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Ver veículos",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Mint
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Lime)
+                            .clickable { onUse(option) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Usar rota",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Ink
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

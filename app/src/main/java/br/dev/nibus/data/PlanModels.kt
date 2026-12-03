@@ -10,7 +10,8 @@ data class IndexedDirection(
     val stops: List<Stop>,
     val routeColor: String = "",
     val routeTextColor: String = "",
-    val city: City = City.SAO_JOSE
+    val city: City = City.SAO_JOSE,
+    val shape: String? = null
 )
 
 data class NearbyStopInfo(
@@ -57,6 +58,14 @@ data class PlanLeg(
     val metropolitan: Boolean = false
 )
 
+data class PlanMapLeg(
+    val routeShort: String,
+    val color: String,
+    val textColor: String,
+    val points: List<Pair<Double, Double>>,
+    val shape: String? = null
+)
+
 data class PlanOption(
     val routeId: Int,
     val routeShort: String,
@@ -83,5 +92,6 @@ data class PlanOption(
     val transferName2: String? = null,
     val transferWalkMin2: Int = 0,
     val transferDistanceMeters2: Float? = null,
-    val arrivalTime: Long? = null
+    val arrivalTime: Long? = null,
+    val mapLegs: List<PlanMapLeg> = emptyList()
 )
