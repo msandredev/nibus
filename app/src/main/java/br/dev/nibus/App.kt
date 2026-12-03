@@ -149,6 +149,10 @@ fun App(vm: MainViewModel = viewModel()) {
             userLat = state.userLat,
             userLon = state.userLon,
             onLocationGranted = vm::onLocationPermissionGranted,
+            onMapOption = { option ->
+                vm.selectMapRoute(option.routeShort)
+                screen = Screen.Map
+            },
             onUse = { option ->
                 if (MetropolitanBridge.isMetropolitan(option.routeId)) {
                     Toast.makeText(
@@ -198,6 +202,9 @@ fun App(vm: MainViewModel = viewModel()) {
             state = state,
             onBack = { screen = Screen.Home },
             onRefresh = vm::refresh,
+            onSelectLine = vm::selectMapRoute,
+            onVehicleClick = vm::selectMapVehicle,
+            onClearVehicle = vm::clearMapVehicle,
             onAlarm = {
                 val next = state.next
                 val favorite = state.active

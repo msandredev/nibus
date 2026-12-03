@@ -557,7 +557,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                         transferOut.lat,
                         transferOut.lon,
                         350f
-                    ).take(8)
+                    ).take(12)
                     for (transferIn in nearby) {
                         val leg2s = directionsByStop[transferIn.id].orEmpty()
                             .filter {
@@ -702,6 +702,12 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             secondLeg = leg2,
             transferName = candidate.transferIn.title,
             transferWalkMin = candidate.transferWalkMin,
+            transferDistanceMeters = LocationUtils.distanceMeters(
+                candidate.transferOut.lat,
+                candidate.transferOut.lon,
+                candidate.transferIn.lat,
+                candidate.transferIn.lon
+            ),
             arrivalTime = arrival
         )
     }
@@ -923,6 +929,9 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             val lastWalk = LocationUtils.walkingMinutes(
                 toStop.lat, toStop.lon, last.fromStop.lat, last.fromStop.lon
             )
+            val lastWalkMeters = LocationUtils.distanceMeters(
+                toStop.lat, toStop.lon, last.fromStop.lat, last.fromStop.lon
+            )
             val key = listOf(
                 line.shortName,
                 first?.routeShort ?: "-",
@@ -956,9 +965,16 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                         secondLeg = bridgeLeg,
                         transferName = fromStop.title,
                         transferWalkMin = terminalWalkMin,
+                        transferDistanceMeters = LocationUtils.distanceMeters(
+                            first.destinationStop.lat,
+                            first.destinationStop.lon,
+                            fromStop.lat,
+                            fromStop.lon
+                        ),
                         thirdLeg = last,
                         transferName2 = last.fromStop.title,
                         transferWalkMin2 = lastWalk,
+                        transferDistanceMeters2 = lastWalkMeters,
                         arrivalTime = arrival
                     )
                 } else {
@@ -983,6 +999,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                         secondLeg = last,
                         transferName = toStop.title,
                         transferWalkMin = lastWalk,
+                        transferDistanceMeters = lastWalkMeters,
                         arrivalTime = arrival
                     )
                 }

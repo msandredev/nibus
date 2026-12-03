@@ -30,6 +30,15 @@ object TransitApi {
         City.CURITIBA -> CuritibaGtfs.vehicles(context, routeShortName)
     }
 
+    suspend fun allVehicles(
+        context: Context,
+        city: City,
+        routes: List<BusRoute>
+    ): List<Vehicle> = when (city) {
+        City.SAO_JOSE -> MobilibusApi.allVehicles(routes)
+        City.CURITIBA -> CuritibaGtfs.allVehicles(context)
+    }
+
     suspend fun departures(
         context: Context,
         city: City,

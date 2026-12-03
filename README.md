@@ -22,14 +22,17 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**,
 
 - **Destino primeiro**: digite um endereço, terminal, rua ou bairro. O app encontra as paradas próximas e mostra as linhas que passam perto de você e vão até lá.
 - **Sem escolher cidade**: a cidade é detectada pelo endereço e pela sua localização.
-- **Linhas diretas e com uma baldeação**, ordenadas pelo horário de chegada.
+- **Linhas diretas, com uma baldeação e com duas baldeações**, ordenadas pelo horário de chegada.
 - **Viagens entre São José dos Pinhais e Curitiba**: o app combina a linha local até o terminal, uma linha metropolitana (**E21, E11, E12 ou E32**) e a linha de Curitiba até o destino — com até duas baldeações.
 - **Abertura mais rápida**: o índice de paradas das duas cidades é carregado em segundo plano ao abrir o app.
 - **Permissões uma única vez**: localização e notificações são pedidas juntas na primeira abertura.
 - **Hora de sair** calculada com caminhada até o ponto + folga de segurança.
 - **Localização em tempo real**: recalcula a caminhada enquanto você se move e ordena as paradas mais próximas.
+- **Mapa ao vivo na tela inicial**: todos os veículos da cidade aparecem no mapa, com filtro por linha.
+- **Toque em um ônibus**: veja a linha, o trajeto, o sentido e os próximos horários no ponto para decidir se pega agora ou espera outro.
+- **Opções de caminhada**: cada rota mostra os minutos e a distância em metros até o ponto, com alternativas em ruas próximas. Nas baldeações sem integração, o app mostra quanto você precisa andar até o outro ponto.
 - **Cor oficial da linha** nos badges, no mapa e nas opções — e **prefixo do veículo** quando disponível.
-- **Mapa ao vivo** com veículos, traçado da linha, paradas e sua localização.
+- **Mapa ao vivo** com todos os veículos, traçado da linha, paradas e sua localização. Filtre por linha e toque em um ônibus para ver rota e horários.
 - **Widget na tela inicial** com o próximo ônibus e a hora de sair.
 - **Avisos automáticos** na hora de sair para o próximo ônibus que você consegue pegar.
 - **Alarme local** pontual, mesmo com o app fechado.
@@ -80,8 +83,9 @@ Requisitos: Android 8.0 (API 26) ou superior.
 1. Toque em **“Digitar um destino”**.
 2. Digite um endereço, terminal, rua ou bairro. O primeiro resultado é selecionado automaticamente; use **“trocar”** para ver outras opções.
 3. O app detecta a cidade, busca as paradas próximas e mostra as linhas disponíveis.
-4. Toque em uma opção para acompanhar a primeira linha. Se o destino estiver na outra cidade, a opção inclui uma linha metropolitana (**E21, E11, E12 ou E32**).
-5. Localização e notificações são pedidas na primeira abertura. Em **Ajustes**, configure a folga, os avisos automáticos e o widget.
+4. Use **“Ver no mapa”** para ver os veículos daquela linha em tempo real, ou toque na opção para acompanhar a primeira linha. Se o destino estiver na outra cidade, a opção inclui uma linha metropolitana (**E21, E11, E12 ou E32**).
+5. No mapa, toque em uma linha para mostrar somente os veículos dela. Toque em um ônibus para ver o trajeto e os próximos horários no ponto.
+6. Localização e notificações são pedidas na primeira abertura. Em **Ajustes**, configure a folga, os avisos automáticos e o widget.
 
 ### “Para onde?”
 
@@ -89,9 +93,11 @@ O Nibus combina:
 
 - geocodificação do endereço via **OpenStreetMap/Nominatim**;
 - um índice local de paradas de São José dos Pinhais e Curitiba;
-- paradas num raio de até 2 km da sua localização;
+- paradas num raio de até 2 km da sua localização, com **minutos e metros de caminhada**;
+- várias opções de primeira linha, inclusive em ruas próximas;
 - linhas que passam no ponto **antes** do destino no mesmo sentido;
-- até **duas baldeações**; em viagens entre cidades, uma delas é uma linha metropolitana.
+- até **duas baldeações**; em viagens entre cidades, uma delas é uma linha metropolitana;
+- baldeações a pé de até 600 m quando não há integração entre os pontos.
 
 O índice é montado na primeira utilização e carregado em segundo plano nas aberturas seguintes. Em Curitiba, o GTFS (~9 MB) é baixado uma vez e renovado a cada 30 dias.
 
@@ -135,6 +141,8 @@ cp keystore.properties.example keystore.properties
 
 O mapa usa o basemap escuro **Esri Dark Gray Canvas** (com atribuição) e não exige chave de API. Para redes com DNS quebrado (por exemplo, VPN com DNS próprio), o app resolve os hosts públicos por **DNS-over-HTTPS** como fallback.
 
+Os veículos de São José dos Pinhais vêm do feed Bus2/Mobilibus do projeto 898. Em Curitiba, o mapa em tempo real depende do **código pessoal da URBS** configurado em Ajustes. Ao filtrar por uma linha, o app mostra somente os veículos dela e o traçado da rota; ao tocar em um veículo, mostra a linha, o sentido e os próximos horários no ponto mais próximo.
+
 Projeto pessoal e independente, sem vínculo com a prefeitura, Viação São José, URBS ou Mobilibus.
 
 ## Estrutura
@@ -155,7 +163,8 @@ app/src/main/java/br/dev/nibus/
 
 ## Limitações conhecidas
 
-- Curitiba usa horários programados; o tempo real só funciona com um código URBS pessoal.
+- Curitiba usa horários programados; o mapa em tempo real só funciona com um código URBS pessoal.
+- O mapa mostra os veículos da cidade atual. As linhas metropolitanas podem aparecer no mapa quando o feed do Bus2 as inclui, mas o planejamento de chegada delas usa os horários programados.
 - A busca cobre linhas diretas e no máximo **duas baldeações**; em viagens entre cidades, uma delas é uma linha metropolitana.
 - Os horários das linhas metropolitanas são os publicados pela Viação São José e pela AMEP, sem tempo real. A E21 não tem serviço aos domingos na tabela da operadora. Podem mudar sem aviso.
 - A geocodificação usa Nominatim; endereços muito novos ou rurais podem não ser encontrados.

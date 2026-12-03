@@ -108,6 +108,13 @@ fun HomeScreen(
                 item { ErrorBanner(state.error, onRetry = onRefresh) }
             }
 
+            item {
+                MapPreview(
+                    state = state,
+                    onOpen = onMap
+                )
+            }
+
             if (state.active == null) {
                 item {
                     EmptyState(
@@ -176,13 +183,6 @@ fun HomeScreen(
                                 }
                             }
                         }
-                    )
-                }
-
-                item {
-                    MapPreview(
-                        state = state,
-                        onOpen = onMap
                     )
                 }
 
@@ -657,7 +657,20 @@ private fun MapPreview(
     state: UiState,
     onOpen: () -> Unit
 ) {
-    val favorite = state.active ?: return
+    val favorite = state.active
+    val filter = state.mapRouteFilter?.takeIf { it.isNotBlank() }
+    val allVehicles = if (filter == null) {
+        state.mapVehicles
+    } else {
+        state.mapVehicles.filter { it.line == filter }
+    }
+    val vehicles = allVehicles
+    val selectedRoute = state.routes.firstOrNull { it.shortName == filter }
+    val direction = if (filter != null && filter == favorite?.routeShort) {
+        state.mapDirection ?: state.direction
+    } else {
+        state.mapDirection
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -666,48 +679,58 @@ private fun MapPreview(
             .border(1.dp, Divider, RoundedCornerShape(26.dp))
             .clickable(onClick = onOpen)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (state.city.realtime) "MAPA AO VIVO" else "MAPA · HORÁRIOS",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted
+        Box {
+            BusMap(
+                vehicles = vehicles,
+                stops = direction?.stops.orEmpty(),
+                selectedStop = favorite?.takeIf { filter == favorite.routeShort },
+                routeShort = filter.orEmpty(),
+                routeColor = selectedRoute?.color ?: favorite?.routeColor,
+                routeTextColor = selectedRoute?.textColor ?: favorite?.routeTextColor,
+                routes = state.routes,
+                shape = direction?.shape,
+                userLat = state.userLat,
+                userLon = state.userLon,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp),
+                interactive = false,
+                fitKey = "home-${filter.orEmpty()}-${vehicles.size}",
+                showLabels = filter != null
             )
-            Spacer(Modifier.weight(1f))
-            PulsingDot(color = if (state.vehicles.isEmpty()) TextMuted else Mint)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = when {
-                    !state.city.realtime -> "horário oficial"
-                    state.vehicles.isEmpty() -> "sem veículos"
-                    else -> "${state.vehicles.size} na linha"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (state.city.realtime && state.vehicles.isNotEmpty()) Mint else TextMuted
-            )
-            Spacer(Modifier.width(8.dp))
-            Text("→", color = Lime, style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .background(SurfaceDark.copy(alpha = 0.86f))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (filter != null) "MAPA DA LINHA $filter" else "MAPA AO VIVO",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+                Spacer(Modifier.weight(1f))
+                PulsingDot(
+                    color = if (vehicles.isEmpty() || !state.city.realtime) TextMuted else Mint
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = when {
+                        !state.city.realtime -> "configure a URBS"
+                        state.mapLoading -> "atualizando"
+                        vehicles.isEmpty() -> "sem veículos"
+                        filter != null -> "${vehicles.size} na linha"
+                        else -> "${vehicles.size} na cidade"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (vehicles.isNotEmpty() && state.city.realtime) Mint else TextMuted
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("→", color = Lime, style = MaterialTheme.typography.titleMedium)
+            }
         }
-        BusMap(
-            vehicles = state.vehicles,
-            stops = state.direction?.stops.orEmpty(),
-            selectedStop = favorite,
-            routeShort = favorite.routeShort,
-            routeColor = favorite.routeColor,
-            routeTextColor = favorite.routeTextColor,
-            shape = state.direction?.shape,
-            userLat = state.userLat,
-            userLon = state.userLon,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(210.dp),
-            interactive = false,
-            fitKey = "${favorite.id}-${state.direction?.dir}"
-        )
     }
 }
 

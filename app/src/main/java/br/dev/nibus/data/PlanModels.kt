@@ -70,8 +70,10 @@ data class PlanOption(
     val secondLeg: PlanLeg? = null,
     val transferName: String? = null,
     val transferWalkMin: Int = 0,
+    val transferDistanceMeters: Float? = null,
     val thirdLeg: PlanLeg? = null,
     val transferName2: String? = null,
     val transferWalkMin2: Int = 0,
+    val transferDistanceMeters2: Float? = null,
     val arrivalTime: Long? = null
 )

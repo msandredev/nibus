@@ -9,6 +9,7 @@ import br.dev.nibus.data.City
 import br.dev.nibus.data.Departure
 import br.dev.nibus.data.Favorite
 import br.dev.nibus.data.TransitApi
+import br.dev.nibus.data.MetropolitanBridge
 import br.dev.nibus.data.NextBus
 import br.dev.nibus.data.PlanOption
 import br.dev.nibus.data.RouteDirection
@@ -29,6 +30,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+data class MapVehicleDetails(
+    val vehicle: Vehicle,
+    val route: BusRoute? = null,
+    val direction: RouteDirection? = null,
+    val stop: Stop? = null,
+    val walkMin: Int? = null,
+    val departures: List<Departure> = emptyList()
+)
+
 data class UiState(
     val loadingRoutes: Boolean = true,
     val refreshing: Boolean = false,
@@ -39,6 +49,11 @@ data class UiState(
     val direction: RouteDirection? = null,
     val departures: List<Departure> = emptyList(),
     val vehicles: List<Vehicle> = emptyList(),
+    val mapVehicles: List<Vehicle> = emptyList(),
+    val mapLoading: Boolean = false,
+    val mapRouteFilter: String? = null,
+    val mapDirection: RouteDirection? = null,
+    val mapVehicleDetails: MapVehicleDetails? = null,
     val error: String? = null,
     val now: Long = System.currentTimeMillis(),
     val walkMin: Int = 6,
@@ -92,6 +107,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = Store(application)
     private val directionCache = mutableMapOf<Int, List<RouteDirection>>()
     private var lastAttempt = 0L
+    private var lastMapAttempt = 0L
+    private var mapJob: kotlinx.coroutines.Job? = null
     private var city: City = City.fromKey(store.city)
     private var autoCityApplied = false
 
@@ -127,6 +144,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             walkMin = active?.walkMin ?: store.walkMin
         )
         loadRoutes()
+        refreshMap()
         if (active != null) {
             store.activeId = active.id
             activate(active)
@@ -144,6 +162,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ) {
                     refresh()
                 }
+                if (!current.mapLoading &&
+                    current.routes.isNotEmpty() &&
+                    now - lastMapAttempt >= current.refreshSec * 1_000L
+                ) {
+                    refreshMap()
+                }
             }
         }
     }
@@ -153,8 +177,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (value) {
             startLocationTracking()
             lastAttempt = 0L
+            lastMapAttempt = 0L
             _state.value = _state.value.copy(now = System.currentTimeMillis())
             refresh()
+            refreshMap()
         } else {
             stopLocationTracking()
         }
@@ -242,6 +268,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setUrbsCode(value: String) {
         store.urbsCode = value
         _state.value = _state.value.copy(urbsCode = store.urbsCode)
+        lastMapAttempt = 0L
+        refreshMap()
         if (_state.value.active != null) refresh()
     }
 
@@ -280,6 +308,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val routes = TransitApi.routes(getApplication(), requestedCity)
                 if (city == requestedCity) {
                     _state.value = _state.value.copy(routes = routes, loadingRoutes = false)
+                    refreshMap()
                 }
             } catch (e: Exception) {
                 if (city == requestedCity) {
@@ -324,6 +353,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             departures = emptyList(),
             vehicles = emptyList(),
             direction = null,
+            mapDirection = null,
+            mapRouteFilter = favorite.routeShort,
+            mapVehicleDetails = null,
             error = null,
             walkMin = favorite.walkMin,
             distanceToStop = distance
@@ -333,7 +365,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val dirs = directionsFor(favorite.routeId)
                 val dir = dirs.firstOrNull { it.dir == favorite.direction }
                     ?: dirs.firstOrNull()
-                _state.value = _state.value.copy(direction = dir)
+                val current = _state.value
+                _state.value = current.copy(
+                    direction = dir,
+                    mapDirection = if (current.mapRouteFilter == favorite.routeShort) {
+                        dir
+                    } else {
+                        current.mapDirection
+                    }
+                )
             } catch (_: Exception) {
                 // The map/route line is optional; departures still work.
             }
@@ -346,6 +386,197 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val dirs = TransitApi.directions(getApplication(), city, routeId)
         directionCache[routeId] = dirs
         return dirs
+    }
+
+    private fun refreshMap() {
+        val snapshot = _state.value
+        if (snapshot.mapLoading) return
+        if (mapJob?.isActive == true) return
+        val requestedCity = city
+        val routes = snapshot.routes
+        _state.value = snapshot.copy(mapLoading = true)
+        mapJob = viewModelScope.launch {
+            val result = runCatching {
+                TransitApi.allVehicles(getApplication(), requestedCity, routes)
+            }
+            if (city != requestedCity) {
+                _state.value = _state.value.copy(mapLoading = false)
+                return@launch
+            }
+            val vehicles = result.getOrDefault(emptyList())
+            lastMapAttempt = System.currentTimeMillis()
+            _state.value = _state.value.copy(
+                mapVehicles = vehicles,
+                mapLoading = false
+            )
+        }
+    }
+
+    fun selectMapRoute(line: String?) {
+        val filter = line?.takeIf { it.isNotBlank() }
+        _state.value = _state.value.copy(
+            mapRouteFilter = filter,
+            mapVehicleDetails = null,
+            mapDirection = null
+        )
+        if (filter == null) return
+        val route = _state.value.routes.firstOrNull { it.shortName == filter } ?: return
+        viewModelScope.launch {
+            val dirs = runCatching { directionsFor(route.id) }.getOrDefault(emptyList())
+            val activeDir = _state.value.active
+                ?.takeIf { it.routeShort == filter }
+                ?.direction
+            val dir = dirs.firstOrNull { it.dir == activeDir } ?: dirs.firstOrNull()
+            if (_state.value.mapRouteFilter == filter) {
+                _state.value = _state.value.copy(mapDirection = dir)
+            }
+        }
+    }
+
+    fun selectMapVehicle(vehicle: Vehicle) {
+        val line = vehicle.line?.takeIf { it.isNotBlank() }
+        val route = _state.value.routes.firstOrNull { it.shortName == line }
+        _state.value = _state.value.copy(
+            mapRouteFilter = line,
+            mapDirection = null,
+            mapVehicleDetails = MapVehicleDetails(vehicle = vehicle, route = route)
+        )
+        if (route == null) {
+            val metro = MetropolitanBridge.lines.firstOrNull { it.shortName == line }
+            if (metro != null) {
+                val forward = city == City.SAO_JOSE
+                val from = if (forward) metro.sjpTerminal else metro.cwbTerminal
+                val to = if (forward) metro.cwbTerminal else metro.sjpTerminal
+                val fromStop = Stop(
+                    id = -220000L,
+                    name = from.displayName,
+                    street = "Terminal",
+                    number = "",
+                    lat = from.lat,
+                    lon = from.lon,
+                    seq = 0,
+                    scheduled = ""
+                )
+                val toStop = Stop(
+                    id = -220001L,
+                    name = to.displayName,
+                    street = "Terminal",
+                    number = "",
+                    lat = to.lat,
+                    lon = to.lon,
+                    seq = 1,
+                    scheduled = ""
+                )
+                val direction = RouteDirection(
+                    dir = if (forward) 0 else 1,
+                    headsign = to.displayName,
+                    stops = listOf(fromStop, toStop),
+                    shape = null,
+                    tripIds = emptySet()
+                )
+                val next = MetropolitanBridge.nextDeparture(
+                    metro, forward, System.currentTimeMillis()
+                )
+                val departures = next?.let {
+                    listOf(
+                        Departure(
+                            id = "metro-${metro.shortName}-$it",
+                            tripId = 0L,
+                            time = it,
+                            scheduledTime = it,
+                            stopSequence = 0,
+                            vehicleId = null,
+                            live = false
+                        )
+                    )
+                }.orEmpty()
+                val userLat = _state.value.userLat
+                val userLon = _state.value.userLon
+                _state.value = _state.value.copy(
+                    mapDirection = direction,
+                    mapVehicleDetails = MapVehicleDetails(
+                        vehicle = vehicle,
+                        route = null,
+                        direction = direction,
+                        stop = fromStop,
+                        walkMin = if (userLat != null && userLon != null) {
+                            LocationUtils.walkingMinutes(
+                                userLat, userLon, fromStop.lat, fromStop.lon
+                            )
+                        } else {
+                            null
+                        },
+                        departures = departures
+                    )
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            val dirs = runCatching { directionsFor(route.id) }.getOrDefault(emptyList())
+            if (_state.value.mapVehicleDetails?.vehicle?.id != vehicle.id) return@launch
+            val dir = if (vehicle.tripId != 0L) {
+                dirs.firstOrNull { vehicle.tripId in it.tripIds } ?: dirs.firstOrNull()
+            } else {
+                dirs.firstOrNull()
+            }
+            val userLat = _state.value.userLat
+            val userLon = _state.value.userLon
+            val nearestStop = if (userLat != null && userLon != null) {
+                dir?.stops
+                    ?.map { it to LocationUtils.distanceMeters(userLat, userLon, it.lat, it.lon) }
+                    ?.filter { it.second <= 2_000f }
+                    ?.minByOrNull { it.second }
+                    ?.first
+            } else {
+                null
+            }
+            val vehicleStop = dir?.stops?.minByOrNull {
+                LocationUtils.distanceMeters(vehicle.lat, vehicle.lon, it.lat, it.lon)
+            }
+            val nextVehicleStop = dir?.stops?.firstOrNull {
+                it.seq > (vehicleStop?.seq ?: -1)
+            } ?: vehicleStop
+            val targetStop = nearestStop ?: nextVehicleStop ?: dir?.stops?.firstOrNull()
+            val departures = if (targetStop != null) {
+                runCatching {
+                    TransitApi.departures(
+                        getApplication(),
+                        city,
+                        targetStop.id,
+                        route.id,
+                        route.shortName
+                    )
+                }.getOrDefault(emptyList())
+                    .filter { dir == null || dir.tripIds.isEmpty() || it.tripId in dir.tripIds }
+                    .filter { it.time > System.currentTimeMillis() - 45_000L }
+                    .take(6)
+            } else {
+                emptyList()
+            }
+            if (_state.value.mapVehicleDetails?.vehicle?.id != vehicle.id) return@launch
+            _state.value = _state.value.copy(
+                mapDirection = dir,
+                mapVehicleDetails = MapVehicleDetails(
+                    vehicle = vehicle,
+                    route = route,
+                    direction = dir,
+                    stop = targetStop,
+                    walkMin = if (nearestStop != null && userLat != null && userLon != null) {
+                        LocationUtils.walkingMinutes(
+                            userLat, userLon, nearestStop.lat, nearestStop.lon
+                        )
+                    } else {
+                        null
+                    },
+                    departures = departures
+                )
+            )
+        }
+    }
+
+    fun clearMapVehicle() {
+        _state.value = _state.value.copy(mapVehicleDetails = null)
     }
 
     fun refresh() {
@@ -446,6 +677,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setActive(favorite: Favorite) {
         store.activeId = favorite.id
+        _state.value = _state.value.copy(mapRouteFilter = favorite.routeShort)
         activate(favorite)
     }
 
@@ -461,6 +693,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             direction = null,
             departures = emptyList(),
             vehicles = emptyList(),
+            mapVehicles = emptyList(),
+            mapLoading = false,
+            mapDirection = null,
+            mapRouteFilter = null,
+            mapVehicleDetails = null,
             error = null,
             setupRoute = null,
             setupDirections = emptyList(),
@@ -469,6 +706,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             setupError = null
         )
         loadRoutes()
+        refreshMap()
         TransitScheduler.refreshNow(getApplication())
     }
 
@@ -486,7 +724,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             activeId = newActive?.id,
             active = newActive,
             departures = if (newActive == null) emptyList() else _state.value.departures,
-            vehicles = if (newActive == null) emptyList() else _state.value.vehicles
+            vehicles = if (newActive == null) emptyList() else _state.value.vehicles,
+            mapRouteFilter = if (newActive == null) null else _state.value.mapRouteFilter,
+            mapDirection = if (newActive == null) null else _state.value.mapDirection,
+            mapVehicleDetails = if (newActive == null) null else _state.value.mapVehicleDetails
         )
         if (newActive != null) activate(newActive) else {
             _state.value = _state.value.copy(departures = emptyList(), vehicles = emptyList())
@@ -621,6 +862,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = s.copy(
             favorites = favorites,
             activeId = favorite.id,
+            mapRouteFilter = favorite.routeShort,
+            mapVehicleDetails = null,
             setupRoute = null,
             setupDirections = emptyList(),
             setupDirection = null,
@@ -681,6 +924,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = s.copy(
             favorites = favorites,
             activeId = favorite.id,
+            mapRouteFilter = option.routeShort,
+            mapVehicleDetails = null,
             setupRoute = null,
             setupDirections = emptyList(),
             setupDirection = null,

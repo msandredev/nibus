@@ -57,6 +57,7 @@ import br.dev.nibus.data.AddressResult
 import br.dev.nibus.data.DestinationCandidate
 import br.dev.nibus.data.MetropolitanBridge
 import br.dev.nibus.data.PlanOption
+import br.dev.nibus.util.LocationUtils
 import br.dev.nibus.data.TimeUtils
 
 @Composable
@@ -65,6 +66,7 @@ fun PlanScreen(
     userLon: Double?,
     onLocationGranted: () -> Unit,
     onUse: (PlanOption) -> Unit,
+    onMapOption: (PlanOption) -> Unit,
     onNavigate: (Tab) -> Unit,
     initialQuery: String? = null,
     overrideLat: Double? = null,
@@ -339,12 +341,16 @@ fun PlanScreen(
                         item { ErrorBanner(planError) }
                     }
                     items(state.options) { option ->
-                        OptionCard(option) { onUse(option) }
+                        OptionCard(
+                            option = option,
+                            onUse = { onUse(option) },
+                            onMap = { onMapOption(option) }
+                        )
                     }
                     if (state.options.isNotEmpty()) {
                         item {
                             Text(
-                                "Rotas diretas, com uma ou duas baldeações. Toque em uma opção para acompanhar a primeira linha.",
+                                "Rotas diretas, com uma ou duas baldeações. Use “Ver no mapa” para acompanhar os veículos ou toque para ativar a linha.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextMuted.copy(alpha = 0.75f),
                                 modifier = Modifier.padding(vertical = 4.dp)
@@ -552,7 +558,11 @@ private fun SelectedDestination(candidate: DestinationCandidate, onClear: () -> 
 }
 
 @Composable
-private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
+private fun OptionCard(
+    option: PlanOption,
+    onUse: () -> Unit,
+    onMap: () -> Unit
+) {
     val second = option.secondLeg
     val third = option.thirdLeg
     GlassCard(padding = 0.dp) {
@@ -634,7 +644,8 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "${option.walkMin} min a pé",
+                    text = "${option.walkMin} min · " +
+                        LocationUtils.formatDistance(option.distanceMeters),
                     style = MaterialTheme.typography.labelSmall,
                     color = Mint
                 )
@@ -672,7 +683,11 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
                 HorizontalDivider(color = Divider)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "BALDEAÇÃO EM ${second.fromStop.title.uppercase()} · ${option.transferWalkMin} MIN A PÉ",
+                    "BALDEAÇÃO EM ${second.fromStop.title.uppercase()} · " +
+                        "${option.transferWalkMin} MIN A PÉ" +
+                        (option.transferDistanceMeters?.let {
+                            " · ${LocationUtils.formatDistance(it)}"
+                        } ?: ""),
                     style = MaterialTheme.typography.labelSmall,
                     color = Amber
                 )
@@ -743,7 +758,11 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
                 HorizontalDivider(color = Divider)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "BALDEAÇÃO EM ${third.fromStop.title.uppercase()} · ${option.transferWalkMin2} MIN A PÉ",
+                    "BALDEAÇÃO EM ${third.fromStop.title.uppercase()} · " +
+                        "${option.transferWalkMin2} MIN A PÉ" +
+                        (option.transferDistanceMeters2?.let {
+                            " · ${LocationUtils.formatDistance(it)}"
+                        } ?: ""),
                     style = MaterialTheme.typography.labelSmall,
                     color = Amber
                 )
@@ -850,13 +869,28 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
             }
 
             Spacer(Modifier.height(8.dp))
-            Text(
-                if (second == null) "Usar esta linha →" else "Usar a primeira linha →",
-                style = MaterialTheme.typography.labelLarge,
-                color = Lime,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.End
-            )
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Ver no mapa",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Mint,
+                    modifier = Modifier
+                        .clickable(onClick = onMap)
+                        .padding(vertical = 4.dp)
+                )
+                Text(
+                    if (second == null) "Usar esta linha →" else "Usar a primeira linha →",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Lime,
+                    modifier = Modifier
+                        .clickable(onClick = onUse)
+                        .padding(vertical = 4.dp)
+                )
+            }
         }
     }
 }

@@ -178,6 +178,48 @@ object MobilibusApi {
         }.distinctBy { it.id }
     }
 
+    suspend fun allVehicles(routes: List<BusRoute>): List<Vehicle> {
+        val arr = post(
+            "get-last-positions",
+            JSONObject()
+                .put("project_id", PROJECT_ID)
+                .put("prefixoInicial", JSONObject.NULL)
+                .put("prefixoFinal", JSONObject.NULL)
+        )
+        val byId = routes.associateBy { it.id }
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val lat = o.safeDouble("lat") ?: continue
+                val lon = o.safeDouble("lon") ?: continue
+                val id = o.safeString("vid")
+                if (id.isBlank()) continue
+                val line = o.safeString("rid").takeUnless { it.isBlank() || it == "0" }
+                    ?: o.safeString("rsn").ifBlank {
+                        o.safeIntOrNull("rid")?.let { byId[it]?.shortName }.orEmpty()
+                    }.ifBlank { null }
+                if (line == null) continue
+                val updated = o.safeLongOrNull("pt")?.takeIf { it > 0L }
+                    ?: System.currentTimeMillis()
+                add(
+                    Vehicle(
+                        id = id,
+                        lat = lat,
+                        lon = lon,
+                        bearing = o.safeDouble("dir")?.toFloat() ?: 0f,
+                        tripId = o.safeLong("tid"),
+                        seq = o.safeIntOrNull("seq"),
+                        delay = o.safeIntOrNull("dl"),
+                        label = o.safeString("lb").takeIf { it.length in 1..12 }
+                            ?: o.safeString("vid").ifBlank { null },
+                        updatedAt = updated,
+                        line = line
+                    )
+                )
+            }
+        }.distinctBy { it.id }
+    }
+
     suspend fun departures(
         stopId: Long,
         routeId: Int,

@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import br.dev.nibus.data.BusRoute
 import br.dev.nibus.data.Favorite
 import br.dev.nibus.data.ResilientDns
 import br.dev.nibus.data.Stop
@@ -80,12 +81,16 @@ fun BusMap(
     routeShort: String,
     routeColor: String? = null,
     routeTextColor: String? = null,
+    routes: List<BusRoute> = emptyList(),
     shape: String?,
     userLat: Double?,
     userLon: Double?,
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
-    fitKey: String = ""
+    fitKey: String = "",
+    selectedVehicleId: String? = null,
+    showLabels: Boolean = true,
+    onVehicleClick: ((Vehicle) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val map = remember {
@@ -122,7 +127,10 @@ fun BusMap(
 
     var lastFit by remember { mutableStateOf("") }
 
-    LaunchedEffect(vehicles, stops, selectedStop?.stopId, shape, userLat, userLon) {
+    LaunchedEffect(
+        vehicles, stops, selectedStop?.stopId, shape, userLat, userLon,
+        selectedVehicleId, routes, routeShort, showLabels
+    ) {
         map.overlays.clear()
 
         val points = ArrayList<GeoPoint>()
@@ -150,20 +158,44 @@ fun BusMap(
             if (isSelected) points.add(GeoPoint(stop.lat, stop.lon))
         }
 
-        val markerBackground = parseHexColor(routeColor) ?: Lime
-        val markerContent = routeBadgeContent(markerBackground, routeTextColor)
+        val activeBackground = parseHexColor(routeColor) ?: Lime
+        val activeContent = routeBadgeContent(activeBackground, routeTextColor)
         vehicles.forEach { vehicle ->
+            val line = vehicle.line?.takeIf { it.isNotBlank() } ?: routeShort
+            val route = routes.firstOrNull { it.shortName == line }
+            val background = if (line == routeShort && routeColor != null) {
+                activeBackground
+            } else {
+                parseHexColor(route?.color) ?: Lime
+            }
+            val content = if (line == routeShort && routeColor != null) {
+                activeContent
+            } else {
+                routeBadgeContent(background, route?.textColor)
+            }
+            val selected = selectedVehicleId == vehicle.id
             val marker = Marker(map).apply {
                 position = GeoPoint(vehicle.lat, vehicle.lon)
-                icon = vehicleIcon(
-                    context,
-                    routeShort,
-                    markerBackground.toArgb(),
-                    markerContent.toArgb()
-                )
+                icon = if (showLabels || selected) {
+                    vehicleIcon(
+                        context,
+                        line.ifBlank { "?" },
+                        background.toArgb(),
+                        content.toArgb(),
+                        selected = selected
+                    )
+                } else {
+                    vehicleDotIcon(context, background.toArgb(), selected = selected)
+                }
                 setAnchor(0.5f, 1f)
-                title = "Veículo ${vehicle.id}"
-                snippet = vehicle.label ?: ""
+                title = "Linha ${line.ifBlank { "?" }} · veículo ${vehicle.id}"
+                snippet = route?.displayName ?: ""
+                if (onVehicleClick != null) {
+                    setOnMarkerClickListener { _, _ ->
+                        onVehicleClick.invoke(vehicle)
+                        true
+                    }
+                }
             }
             map.overlays.add(marker)
             points.add(GeoPoint(vehicle.lat, vehicle.lon))
@@ -245,11 +277,43 @@ private fun decodePolyline(encoded: String): List<GeoPoint> {
     return poly
 }
 
+private fun vehicleDotIcon(
+    context: Context,
+    backgroundColor: Int,
+    selected: Boolean = false
+): BitmapDrawable {
+    val size = 64
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = backgroundColor
+        style = Paint.Style.FILL
+    }
+    val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.rgb(7, 17, 11)
+        style = Paint.Style.STROKE
+        strokeWidth = if (selected) 8f else 5f
+    }
+    val r = size / 2f - 5f
+    canvas.drawCircle(size / 2f, size / 2f, r, fill)
+    canvas.drawCircle(size / 2f, size / 2f, r, stroke)
+    val bus = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.WHITE
+        style = Paint.Style.FILL
+    }
+    canvas.drawRoundRect(
+        android.graphics.RectF(20f, 22f, size - 20f, size - 22f),
+        6f, 6f, bus
+    )
+    return BitmapDrawable(context.resources, bmp)
+}
+
 private fun vehicleIcon(
     context: Context,
     label: String,
     backgroundColor: Int,
-    textColor: Int
+    textColor: Int,
+    selected: Boolean = false
 ): BitmapDrawable {
     val size = 136
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -275,6 +339,14 @@ private fun vehicleIcon(
         textSize = if (label.length >= 3) 44f else 52f
     }
     canvas.drawText(label, size / 2f, size / 2f + 12f, text)
+    if (selected) {
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 9f
+        }
+        canvas.drawRoundRect(body, 30f, 30f, ring)
+    }
     return BitmapDrawable(context.resources, bmp)
 }
 

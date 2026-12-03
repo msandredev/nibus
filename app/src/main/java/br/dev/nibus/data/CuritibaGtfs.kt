@@ -229,17 +229,19 @@ object CuritibaGtfs {
     private var urbsCacheAt = 0L
     private var urbsCache: List<Vehicle> = emptyList()
 
-    suspend fun vehicles(context: Context, routeShortName: String): List<Vehicle> =
-        withContext(Dispatchers.IO) {
-            val code = Store(context).urbsCode.trim()
-            if (code.isBlank()) return@withContext emptyList()
-            val now = System.currentTimeMillis()
-            if (now - urbsCacheAt >= 110_000L) {
-                urbsCache = fetchUrbsVehicles(code, now)
-                urbsCacheAt = now
-            }
-            urbsCache.filter { it.line == routeShortName.trim() }
+    suspend fun allVehicles(context: Context): List<Vehicle> = withContext(Dispatchers.IO) {
+        val code = Store(context).urbsCode.trim()
+        if (code.isBlank()) return@withContext emptyList()
+        val now = System.currentTimeMillis()
+        if (now - urbsCacheAt >= 110_000L) {
+            urbsCache = fetchUrbsVehicles(code, now)
+            urbsCacheAt = now
         }
+        urbsCache
+    }
+
+    suspend fun vehicles(context: Context, routeShortName: String): List<Vehicle> =
+        allVehicles(context).filter { it.line == routeShortName.trim() }
 
     private fun fetchUrbsVehicles(code: String, now: Long): List<Vehicle> {
         val url = "https://transporteservico.urbs.curitiba.pr.gov.br/getVeiculos.php" +
