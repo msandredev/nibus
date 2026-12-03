@@ -603,7 +603,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     GlassCard {
                         Text(
-                            "Nibus 0.9.1",
+                            "Nibus 0.10",
                             style = MaterialTheme.typography.titleLarge,
                             color = TextMain
                         )

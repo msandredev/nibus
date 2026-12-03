@@ -220,6 +220,86 @@ object MobilibusApi {
         }.distinctBy { it.id }
     }
 
+    suspend fun metropolitanShapes(wanted: Set<String>): Map<String, String> {
+        val projectId = 661 // Região Metropolitana de Curitiba (Metrocard)
+        val shortById = HashMap<String, String>()
+        runCatching {
+            val routes = post("get-routes", JSONObject().put("projectId", projectId))
+            for (i in 0 until routes.length()) {
+                val route = routes.optJSONObject(i) ?: continue
+                val id = route.safeString("rid")
+                val short = route.safeString("rsn")
+                if (id.isNotBlank() && short.isNotBlank()) shortById[id] = short
+            }
+        }
+        val arr = post("get-all-trips-dto", JSONObject().put("project_id", projectId))
+        val result = HashMap<String, String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val rid = o.safeString("rid")
+            val short = o.safeString("rsn").ifBlank { shortById[rid].orEmpty() }
+            val shape = o.safeString("sp")
+            if (short.isBlank() || shape.isBlank() || short !in wanted) continue
+            if (shape.length > (result[short]?.length ?: 0)) {
+                result[short] = shape
+            }
+        }
+        return result
+    }
+
+    suspend fun metropolitanDirections(routeShort: String): List<RouteDirection> {
+        val projectId = 661
+        val routes = post("get-routes", JSONObject().put("projectId", projectId))
+        val route = (0 until routes.length())
+            .mapNotNull { routes.optJSONObject(it) }
+            .firstOrNull { it.safeString("rsn") == routeShort }
+            ?: return emptyList()
+        val routeId = route.safeIntOrNull("rid") ?: return emptyList()
+        val arr = post(
+            "get-timetable",
+            JSONObject()
+                .put("routeId", routeId)
+                .put("date", JSONObject.NULL)
+                .put("serviceIds", JSONObject.NULL)
+        )
+        val trips = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        if (trips.isEmpty()) return emptyList()
+        return trips.groupBy { it.safeInt("dir") }.map { (dir, group) ->
+            val rep = group.maxByOrNull { it.optJSONArray("stops")?.length() ?: 0 }
+                ?: group.first()
+            val stopsArr = rep.optJSONArray("stops") ?: JSONArray()
+            val stops = buildList {
+                for (i in 0 until stopsArr.length()) {
+                    val stop = stopsArr.optJSONObject(i) ?: continue
+                    val lat = stop.safeDouble("lat") ?: continue
+                    val lon = stop.safeDouble("lon") ?: continue
+                    add(
+                        Stop(
+                            id = stop.safeLong("sid"),
+                            name = stop.safeString("sn"),
+                            street = stop.safeString("st"),
+                            number = stop.safeString("stn"),
+                            lat = lat,
+                            lon = lon,
+                            seq = stop.safeInt("seq", i + 1),
+                            scheduled = stop.safeString("dt")
+                        )
+                    )
+                }
+            }.distinctBy { it.id }.sortedBy { it.seq }
+            if (stops.isEmpty()) return@map null
+            RouteDirection(
+                dir = dir,
+                headsign = rep.safeString("th")
+                    .ifBlank { rep.safeString("ths") }
+                    .ifBlank { "Direção ${dir + 1}" },
+                stops = stops,
+                shape = rep.safeString("sp").ifBlank { null },
+                tripIds = group.mapNotNull { it.safeLongOrNull("tid") }.toSet()
+            )
+        }.filterNotNull().sortedBy { it.dir }
+    }
+
     suspend fun departures(
         stopId: Long,
         routeId: Int,

@@ -9,6 +9,8 @@ import br.dev.nibus.data.City
 import br.dev.nibus.data.DestinationCandidate
 import br.dev.nibus.data.IndexedDirection
 import br.dev.nibus.data.MetropolitanBridge
+import br.dev.nibus.data.MetropolitanGuide
+import br.dev.nibus.data.MetropolitanShapes
 import br.dev.nibus.data.MetropolitanLine
 import br.dev.nibus.data.NearbyStopInfo
 import br.dev.nibus.data.NextBus
@@ -723,14 +725,16 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                     color = candidate.leg1.routeColor,
                     textColor = candidate.leg1.routeTextColor,
                     points = legPoints(candidate.leg1, candidate.origin.stop, candidate.transferOut),
-                    shape = candidate.leg1.shape
+                    shape = candidate.leg1.shape,
+                    stops = legStops(candidate.leg1, candidate.origin.stop, candidate.transferOut)
                 ),
                 PlanMapLeg(
                     routeShort = candidate.leg2.routeShort,
                     color = candidate.leg2.routeColor,
                     textColor = candidate.leg2.routeTextColor,
                     points = legPoints(candidate.leg2, candidate.transferIn, candidate.destinationStop),
-                    shape = candidate.leg2.shape
+                    shape = candidate.leg2.shape,
+                    stops = legStops(candidate.leg2, candidate.transferIn, candidate.destinationStop)
                 )
             )
         )
@@ -977,6 +981,12 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 last.fromStop.lat to last.fromStop.lon,
                 last.toStop.lat to last.toStop.lon
             )
+            val bridgeDirection = MetropolitanGuide.best(line.shortName, fromStop, toStop)
+            val bridgeShape = bridgeDirection?.shape
+                ?: MetropolitanShapes.shape(line.shortName)
+            val bridgeStops = bridgeDirection?.let {
+                MetropolitanGuide.slice(it, fromStop, toStop)
+            } ?: listOf(fromStop, toStop)
             val bridgeMapLeg = PlanMapLeg(
                 routeShort = line.shortName,
                 color = line.color,
@@ -984,14 +994,19 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 points = listOf(
                     fromStop.lat to fromStop.lon,
                     toStop.lat to toStop.lon
-                )
+                ),
+                stops = bridgeStops,
+                shape = bridgeShape
             )
             val lastMapLeg = PlanMapLeg(
                 routeShort = last.routeShort,
                 color = last.routeColor,
                 textColor = last.routeTextColor,
                 points = lastPoints,
-                shape = lastCandidate?.direction?.shape
+                shape = lastCandidate?.direction?.shape,
+                stops = lastCandidate?.let {
+                    legStops(it.direction, it.fromStop, it.toStop)
+                } ?: listOf(last.fromStop, last.toStop)
             )
             out.add(
                 if (first != null) {
@@ -1198,7 +1213,8 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                     color = direction.routeColor,
                     textColor = direction.routeTextColor,
                     points = legPoints(direction, candidate.originStop, candidate.destinationStop),
-                    shape = direction.shape
+                    shape = direction.shape,
+                    stops = legStops(direction, candidate.originStop, candidate.destinationStop)
                 )
             )
         )
@@ -1230,20 +1246,26 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         val distance: Float
     )
 
-    private fun legPoints(
+    private fun legStops(
         direction: IndexedDirection,
         from: Stop,
         to: Stop
-    ): List<Pair<Double, Double>> {
+    ): List<Stop> {
         val fromIndex = direction.stops.indexOfFirst { it.id == from.id }
         val toIndex = direction.stops.indexOfFirst { it.id == to.id }
-        val slice = if (fromIndex >= 0 && toIndex >= fromIndex) {
+        return if (fromIndex >= 0 && toIndex >= fromIndex) {
             direction.stops.subList(fromIndex, toIndex + 1)
         } else {
             listOf(from, to)
         }
-        return slice.map { it.lat to it.lon }
     }
+
+    private fun legPoints(
+        direction: IndexedDirection,
+        from: Stop,
+        to: Stop
+    ): List<Pair<Double, Double>> =
+        legStops(direction, from, to).map { it.lat to it.lon }
 
     private data class LastLegCandidate(
         val direction: IndexedDirection,

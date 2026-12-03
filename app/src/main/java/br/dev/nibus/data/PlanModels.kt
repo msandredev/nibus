@@ -63,7 +63,8 @@ data class PlanMapLeg(
     val color: String,
     val textColor: String,
     val points: List<Pair<Double, Double>>,
-    val shape: String? = null
+    val shape: String? = null,
+    val stops: List<Stop> = emptyList()
 )
 
 data class PlanOption(

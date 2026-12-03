@@ -31,7 +31,8 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**,
 - **Busca na tela inicial**: digite o endereço direto na Início; o app mostra os endereços encontrados e depois as opções de rota.
 - **Mapa ao vivo na tela inicial**: mapa grande com todos os veículos da cidade, com filtro por linha.
 - **Toque em um ônibus**: veja a linha, o trajeto, o sentido e os próximos horários no ponto para decidir se pega agora ou espera outro.
-- **Opções de rota no mapa**: depois de escolher o endereço, o mapa ocupa quase a tela inteira e desenha cada linha da rota na sua cor. A opção escolhida fica destacada e as outras aparecem mais suaves para comparar. As linhas de Curitiba usam o traçado oficial do GTFS (`shapes.txt`), seguindo as ruas; ao trocar de rota, o mapa anima o zoom para caber o percurso na tela.
+- **Opções de rota no mapa**: depois de escolher o endereço, o mapa ocupa quase a tela inteira e desenha cada linha da rota na sua cor. A opção escolhida fica destacada e as outras aparecem mais suaves para comparar. As linhas urbanas de Curitiba usam o traçado oficial do GTFS (`shapes.txt`), e as metropolitanas usam o traçado da rede Metrocard; ao trocar de rota, o mapa anima o zoom para caber o percurso na tela.
+- **Paradas e baldeações**: o botão **Paradas** abre um itinerário animado com todas as paradas entre embarque e desembarque de cada linha, além das baldeações a pé, com tempo e distância.
 - **Endereço exato**: a busca aceita rua, número, bairro ou terminal e lista os endereços encontrados para você escolher o ponto certo — não só paradas de ônibus.
 - **Linhas perto do destino**: quando não há uma rota completa no momento, o app mostra as linhas que passam perto do endereço, com a caminhada até cada ponto.
 - **Opções de caminhada**: cada rota mostra os minutos e a distância em metros até o ponto, com alternativas em ruas próximas. Nas baldeações sem integração, o app mostra quanto você precisa andar até o outro ponto.
@@ -104,9 +105,9 @@ O Nibus combina:
 - até **duas baldeações**; em viagens entre cidades, uma delas é uma linha metropolitana;
 - baldeações a pé de até 600 m quando não há integração entre os pontos.
 
-O índice é montado na primeira utilização e carregado em segundo plano nas aberturas seguintes. Em Curitiba, o GTFS (~9 MB, agora incluindo `shapes.txt`) é baixado uma vez e renovado a cada 30 dias. No mapa de rotas, as linhas locais usam o traçado oficial da linha; as linhas metropolitanas de ligação aparecem como uma reta entre os terminais. Para o traçado completo e os veículos ao vivo de uma linha específica, use **“Ver veículos”**.
+O índice é montado na primeira utilização e carregado em segundo plano nas aberturas seguintes. Em Curitiba, o GTFS (~9 MB, com `shapes.txt`) é baixado uma vez e renovado a cada 30 dias. No mapa de rotas, as linhas urbanas usam o traçado oficial da linha e as metropolitanas usam o traçado publicado no projeto Metrocard do Bus2 (E21/E11/E12/E32). Para os veículos ao vivo de uma linha específica, use **“Ver veículos”**.
 
-Na primeira abertura depois de atualizar para a 0.9.1, o GTFS de Curitiba é reimportado uma vez para incluir os traçados (`shapes.txt`) e o índice é reconstruído. Isso pode levar alguns segundos; depois fica salvo no aparelho.
+Na primeira abertura depois de atualizar para a 0.10, o GTFS de Curitiba é reimportado uma vez para incluir os traçados (`shapes.txt`) e o índice é reconstruído. Isso pode levar alguns segundos; depois fica salvo no aparelho. Os traçados das linhas metropolitanas são buscados online na primeira vez que você planeja uma viagem entre cidades.
 
 ## Como compilar
 
@@ -142,7 +143,7 @@ cp keystore.properties.example keystore.properties
 
 **Curitiba:** GTFS público da URBS em `files.urbs.curitiba.pr.gov.br/google/google_transit.zip`. O tempo real de veículos é opcional e usa o código pessoal do usuário.
 
-**Conexão entre cidades:** linhas metropolitanas E21, E11 e E32, com horários publicados pela Viação São José em `viacaosaojose.com.br/horarios-e-itinerarios`, e E12, com horário publicado pela AMEP em `amep.pr.gov.br/linhasehorarios`. É uma rede que não possui GTFS público; os horários podem mudar sem aviso.
+**Conexão entre cidades:** linhas metropolitanas E21, E11 e E32, com horários publicados pela Viação São José em `viacaosaojose.com.br/horarios-e-itinerarios`, e E12, com horário publicado pela AMEP em `amep.pr.gov.br/linhasehorarios`. Os traçados e a lista de paradas são obtidos do projeto Metrocard (Bus2, projeto 661). É uma rede que não possui GTFS público; os horários podem mudar sem aviso.
 
 **Endereços:** busca via Nominatim/OpenStreetMap, limitada à região de Curitiba, com cache e limite de uma requisição por segundo. Nenhum endereço é enviado sem você iniciar a busca.
 
@@ -174,6 +175,7 @@ app/src/main/java/br/dev/nibus/
 - O mapa mostra os veículos da cidade atual. As linhas metropolitanas podem aparecer no mapa quando o feed do Bus2 as inclui, mas o planejamento de chegada delas usa os horários programados.
 - A busca cobre linhas diretas e no máximo **duas baldeações**; em viagens entre cidades, uma delas é uma linha metropolitana.
 - Os horários das linhas metropolitanas são os publicados pela Viação São José e pela AMEP, sem tempo real. A E21 não tem serviço aos domingos na tabela da operadora. Podem mudar sem aviso.
+- Os traçados das linhas metropolitanas vêm do projeto Metrocard do Bus2; se o serviço não responder, a linha de ligação pode aparecer como reta entre os terminais.
 - A geocodificação usa Nominatim; endereços muito novos ou rurais podem não ser encontrados.
 - O índice de paradas é montado na primeira utilização e carregado em segundo plano nas aberturas seguintes.
 - Avisos em segundo plano podem atrasar em aparelhos com economia de bateria agressiva.

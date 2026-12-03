@@ -5,6 +5,11 @@ import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,10 +31,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.MyLocation
@@ -573,6 +580,7 @@ private fun PlanMapScreen(
     userLon: Double?
 ) {
     var selectedIndex by androidx.compose.runtime.remember(options) { mutableStateOf(0) }
+    var showItinerary by androidx.compose.runtime.remember { mutableStateOf(false) }
     val index = selectedIndex.coerceIn(0, options.lastIndex)
     val option = options[index]
     val polylines = androidx.compose.runtime.remember(options, index) {
@@ -783,8 +791,23 @@ private fun PlanMapScreen(
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .clickable { showItinerary = true }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Paradas",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Amber
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -795,7 +818,7 @@ private fun PlanMapScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            "Ver veículos",
+                            "Veículos",
                             style = MaterialTheme.typography.labelLarge,
                             color = Mint
                         )
@@ -814,6 +837,202 @@ private fun PlanMapScreen(
                             style = MaterialTheme.typography.labelLarge,
                             color = Ink
                         )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showItinerary,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut()
+        ) {
+            ItineraryOverlay(
+                destination = destination,
+                option = option,
+                onClose = { showItinerary = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ItineraryOverlay(
+    destination: DestinationCandidate,
+    option: PlanOption,
+    onClose: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Ink)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconAction(Icons.Rounded.Close, "Fechar", onClose)
+                Spacer(Modifier.width(9.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Paradas e baldeações",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextMain
+                    )
+                    Text(
+                        "Até ${destination.label}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    option.arrivalTime?.let { TimeUtils.formatTime(it) } ?: "--:--",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Lime
+                )
+            }
+            HorizontalDivider(color = Divider)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 40.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                option.mapLegs.forEachIndexed { legIndex, leg ->
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = if (legIndex == 0) 4.dp else 14.dp, bottom = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RouteNumber(
+                                leg.routeShort,
+                                background = routeBadgeBackground(leg.color),
+                                contentColor = routeBadgeContent(
+                                    routeBadgeBackground(leg.color),
+                                    leg.textColor
+                                )
+                            )
+                            Spacer(Modifier.width(9.dp))
+                            Text(
+                                text = leg.stops.firstOrNull()?.title
+                                    ?.let { "Embarque em $it" } ?: "Embarque",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    itemsIndexed(leg.stops) { stopIndex, stop ->
+                        val first = stopIndex == 0
+                        val last = stopIndex == leg.stops.lastIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (first || last) 11.dp else 7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (first || last) {
+                                            parseHexColor(leg.color) ?: Lime
+                                        } else {
+                                            TextMuted.copy(alpha = 0.5f)
+                                        }
+                                    )
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stop.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (first || last) TextMain else TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (stop.subtitle.isNotBlank() && stop.subtitle != stop.title) {
+                                    Text(
+                                        text = stop.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextMuted.copy(alpha = 0.65f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (first || last) {
+                                Text(
+                                    text = if (first) "EMBARQUE" else "DESEMBARQUE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (first) Lime else Mint
+                                )
+                            }
+                        }
+                    }
+                    val nextLeg = option.mapLegs.getOrNull(legIndex + 1)
+                    if (nextLeg != null) {
+                        item {
+                            val transferName = if (legIndex == 0) {
+                                option.transferName
+                            } else {
+                                option.transferName2
+                            }
+                            val walk = if (legIndex == 0) {
+                                option.transferWalkMin
+                            } else {
+                                option.transferWalkMin2
+                            }
+                            val meters = if (legIndex == 0) {
+                                option.transferDistanceMeters
+                            } else {
+                                option.transferDistanceMeters2
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 9.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Amber.copy(alpha = 0.10f))
+                                    .border(
+                                        1.dp,
+                                        Amber.copy(alpha = 0.25f),
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "A pé",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Amber
+                                )
+                                Spacer(Modifier.width(9.dp))
+                                Text(
+                                    text = buildString {
+                                        append("Baldeação em ")
+                                        append(transferName ?: nextLeg.stops.firstOrNull()?.title ?: "outro ponto")
+                                        append(" · $walk min")
+                                        meters?.let {
+                                            append(" · ${LocationUtils.formatDistance(it)}")
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextMain,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
             }
