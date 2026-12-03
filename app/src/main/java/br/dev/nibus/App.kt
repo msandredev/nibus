@@ -150,7 +150,7 @@ fun App(vm: MainViewModel = viewModel()) {
             userLon = state.userLon,
             onLocationGranted = vm::onLocationPermissionGranted,
             onUse = { option ->
-                if (option.routeId == MetropolitanBridge.ROUTE_ID) {
+                if (MetropolitanBridge.isMetropolitan(option.routeId)) {
                     Toast.makeText(
                         context,
                         "A linha metropolitana E21 usa horário programado e não tem acompanhamento em tempo real.",

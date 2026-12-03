@@ -585,7 +585,7 @@ private fun OptionCard(option: PlanOption, onUse: () -> Unit) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (option.routeId == MetropolitanBridge.ROUTE_ID) {
+                    if (MetropolitanBridge.isMetropolitan(option.routeId)) {
                         Text(
                             text = "METROPOLITANA · HORÁRIO PROGRAMADO",
                             style = MaterialTheme.typography.labelSmall,
