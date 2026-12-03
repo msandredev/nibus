@@ -83,6 +83,7 @@ fun BusMap(
     routeTextColor: String? = null,
     routes: List<BusRoute> = emptyList(),
     shape: String?,
+    extraPolyline: List<Pair<Double, Double>> = emptyList(),
     userLat: Double?,
     userLon: Double?,
     modifier: Modifier = Modifier,
@@ -129,11 +130,21 @@ fun BusMap(
 
     LaunchedEffect(
         vehicles, stops, selectedStop?.stopId, shape, userLat, userLon,
-        selectedVehicleId, routes, routeShort, showLabels
+        selectedVehicleId, routes, routeShort, showLabels, extraPolyline
     ) {
         map.overlays.clear()
 
         val points = ArrayList<GeoPoint>()
+
+        if (extraPolyline.size >= 2) {
+            val preview = Polyline(map).apply {
+                setPoints(extraPolyline.map { GeoPoint(it.first, it.second) })
+                color = (parseHexColor(routeColor) ?: Lime).toArgb()
+                width = 11f
+            }
+            map.overlays.add(preview)
+            extraPolyline.forEach { points.add(GeoPoint(it.first, it.second)) }
+        }
 
         val shapePoints = shape?.let { decodePolyline(it) }.orEmpty()
         if (shapePoints.isNotEmpty()) {

@@ -50,6 +50,7 @@ fun App(vm: MainViewModel = viewModel()) {
     androidx.compose.runtime.LaunchedEffect(cityExtra) {
         if (cityExtra != null) vm.selectCity(City.fromKey(cityExtra))
     }
+    var pendingPlanQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var screen by rememberSaveable {
         mutableStateOf(
             when (initialScreen) {
@@ -142,7 +143,11 @@ fun App(vm: MainViewModel = viewModel()) {
             onMap = { screen = Screen.Map },
             onPlan = { screen = Screen.Plan },
             onRefresh = vm::refresh,
-            onSelectFavorite = { vm.setActive(it) }
+            onSelectFavorite = { vm.setActive(it) },
+            onSearch = { query ->
+                pendingPlanQuery = query
+                screen = Screen.Plan
+            }
         )
 
         Screen.Plan -> PlanScreen(
@@ -180,10 +185,11 @@ fun App(vm: MainViewModel = viewModel()) {
                 }
             },
             onNavigate = navigate,
-            initialQuery = planQuery,
+            initialQuery = pendingPlanQuery ?: planQuery,
             overrideLat = planLat,
             overrideLon = planLon,
-            autoSelect = planAutoSelect
+            autoSelect = planAutoSelect,
+            onInitialQueryConsumed = { pendingPlanQuery = null }
         )
 
         Screen.Setup -> SetupScreen(

@@ -28,8 +28,12 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**,
 - **Permissões uma única vez**: localização e notificações são pedidas juntas na primeira abertura.
 - **Hora de sair** calculada com caminhada até o ponto + folga de segurança.
 - **Localização em tempo real**: recalcula a caminhada enquanto você se move e ordena as paradas mais próximas.
-- **Mapa ao vivo na tela inicial**: todos os veículos da cidade aparecem no mapa, com filtro por linha.
+- **Busca na tela inicial**: digite o endereço direto na Início; o app mostra os endereços encontrados e depois as opções de rota.
+- **Mapa ao vivo na tela inicial**: mapa grande com todos os veículos da cidade, com filtro por linha.
 - **Toque em um ônibus**: veja a linha, o trajeto, o sentido e os próximos horários no ponto para decidir se pega agora ou espera outro.
+- **Opções de rota no mapa**: depois de escolher o endereço, o app mostra uma prévia da rota no mapa e botões para comparar as opções antes de seguir.
+- **Endereço exato**: a busca aceita rua, número, bairro ou terminal e lista os endereços encontrados para você escolher o ponto certo — não só paradas de ônibus.
+- **Linhas perto do destino**: quando não há uma rota completa no momento, o app mostra as linhas que passam perto do endereço, com a caminhada até cada ponto.
 - **Opções de caminhada**: cada rota mostra os minutos e a distância em metros até o ponto, com alternativas em ruas próximas. Nas baldeações sem integração, o app mostra quanto você precisa andar até o outro ponto.
 - **Cor oficial da linha** nos badges, no mapa e nas opções — e **prefixo do veículo** quando disponível.
 - **Mapa ao vivo** com todos os veículos, traçado da linha, paradas e sua localização. Filtre por linha e toque em um ônibus para ver rota e horários.
@@ -80,9 +84,9 @@ Requisitos: Android 8.0 (API 26) ou superior.
 
 ## Como usar
 
-1. Toque em **“Digitar um destino”**.
-2. Digite um endereço, terminal, rua ou bairro. O primeiro resultado é selecionado automaticamente; use **“trocar”** para ver outras opções.
-3. O app detecta a cidade, busca as paradas próximas e mostra as linhas disponíveis.
+1. Digite o destino na busca da **Início** ou toque em **“Digitar um destino”**.
+2. Digite uma rua, número, bairro ou terminal. O app lista os endereços encontrados; escolha o local exato.
+3. O app detecta a cidade, mostra a prévia da rota no mapa e as opções de linhas. Use os botões de rota para comparar.
 4. Use **“Ver no mapa”** para ver os veículos daquela linha em tempo real, ou toque na opção para acompanhar a primeira linha. Se o destino estiver na outra cidade, a opção inclui uma linha metropolitana (**E21, E11, E12 ou E32**).
 5. No mapa, toque em uma linha para mostrar somente os veículos dela. Toque em um ônibus para ver o trajeto e os próximos horários no ponto.
 6. Localização e notificações são pedidas na primeira abertura. Em **Ajustes**, configure a folga, os avisos automáticos e o widget.
@@ -93,13 +97,14 @@ O Nibus combina:
 
 - geocodificação do endereço via **OpenStreetMap/Nominatim**;
 - um índice local de paradas de São José dos Pinhais e Curitiba;
+- geocodificação de ruas e endereços, com lista para escolher o local exato;
 - paradas num raio de até 2 km da sua localização, com **minutos e metros de caminhada**;
 - várias opções de primeira linha, inclusive em ruas próximas;
 - linhas que passam no ponto **antes** do destino no mesmo sentido;
 - até **duas baldeações**; em viagens entre cidades, uma delas é uma linha metropolitana;
 - baldeações a pé de até 600 m quando não há integração entre os pontos.
 
-O índice é montado na primeira utilização e carregado em segundo plano nas aberturas seguintes. Em Curitiba, o GTFS (~9 MB) é baixado uma vez e renovado a cada 30 dias.
+O índice é montado na primeira utilização e carregado em segundo plano nas aberturas seguintes. Em Curitiba, o GTFS (~9 MB) é baixado uma vez e renovado a cada 30 dias. A prévia da rota no mapa usa uma linha esquemática entre as paradas; para o traçado e os veículos ao vivo de uma linha, use **“Ver no mapa”**.
 
 ## Como compilar
 

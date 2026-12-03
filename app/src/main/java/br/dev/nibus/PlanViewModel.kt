@@ -10,6 +10,7 @@ import br.dev.nibus.data.DestinationCandidate
 import br.dev.nibus.data.IndexedDirection
 import br.dev.nibus.data.MetropolitanBridge
 import br.dev.nibus.data.MetropolitanLine
+import br.dev.nibus.data.NearbyStopInfo
 import br.dev.nibus.data.NextBus
 import br.dev.nibus.data.PlanLeg
 import br.dev.nibus.data.PlanOption
@@ -163,14 +164,8 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun shouldGeocode(query: String, localCount: Int): Boolean {
-        val q = query.normalize()
-        return localCount == 0 ||
-            q.contains("curitiba") ||
-            q.contains("sao jose") ||
-            q.contains("são josé") ||
-            q.any { it.isDigit() }
-    }
+    private fun shouldGeocode(query: String, localCount: Int): Boolean =
+        query.trim().length >= 4
 
     private fun startGeocode(query: String) {
         geocodeJob?.cancel()
@@ -193,9 +188,6 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 null
             }
         )
-        if (results.isNotEmpty()) {
-            selectAddress(results.first())
-        }
     }
 
     fun selectAddress(address: AddressResult) {
@@ -243,19 +235,31 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             .map { stop ->
                 stop to LocationUtils.distanceMeters(address.lat, address.lon, stop.lat, stop.lon)
             }
-            .filter { it.second <= 1_200f }
+            .filter { it.second <= 2_500f }
             .sortedBy { it.second }
             .toList()
         if (nearby.isEmpty()) return null
 
         val nearest = nearby.first().first
         val stopIds = nearby
-            .filter { it.second <= 1_000f }
+            .filter { it.second <= 2_000f }
             .map { it.first.id }
             .toSet()
         val routes = index.filter { direction ->
             direction.stops.any { it.id in stopIds }
         }.map { it.routeShort }.distinct().sorted()
+        val nearbyStops = nearby.take(8).map { (stop, distance) ->
+            NearbyStopInfo(
+                stop = stop,
+                distanceMeters = distance,
+                walkMin = LocationUtils.walkingMinutes(
+                    address.lat, address.lon, stop.lat, stop.lon
+                ),
+                routes = index.filter { direction ->
+                    direction.stops.any { it.id == stop.id }
+                }.map { it.routeShort }.distinct().sorted()
+            )
+        }
 
         return DestinationCandidate(
             stopId = nearest.id,
@@ -265,7 +269,8 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             lon = address.lon,
             routes = routes,
             stopIds = stopIds.toList(),
-            city = AddressGeocoder.detectCity(address)
+            city = AddressGeocoder.detectCity(address),
+            nearbyStops = nearbyStops
         )
     }
 
@@ -489,7 +494,9 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                     loadingOptions = false,
                     options = options,
                     error = if (options.isEmpty()) {
-                        if (originCity != null && originCity != destination.city) {
+                        if (destination.nearbyStops.isNotEmpty()) {
+                            null
+                        } else if (originCity != null && originCity != destination.city) {
                             "Não encontrei uma ligação de ${originCity.label} até ${destination.city.label}. Tente um ponto próximo a um terminal."
                         } else {
                             "Nenhuma rota encontrada para esse destino. Tente um ponto mais próximo de uma parada."

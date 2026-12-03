@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AltRoute
@@ -39,6 +41,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,11 +76,14 @@ fun PlanScreen(
     overrideLat: Double? = null,
     overrideLon: Double? = null,
     autoSelect: Boolean = false,
+    onInitialQueryConsumed: () -> Unit = {},
     vm: PlanViewModel = viewModel()
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val selected = state.selected
     val indexError = state.indexError
+    var previewIndex by androidx.compose.runtime.remember { mutableStateOf(0) }
+    LaunchedEffect(state.options) { previewIndex = 0 }
     val planError = state.error
     val context = LocalContext.current
     val locationGranted = ContextCompat.checkSelfPermission(
@@ -108,6 +115,7 @@ fun PlanScreen(
     LaunchedEffect(initialQuery) {
         if (!initialQuery.isNullOrBlank()) {
             vm.setQuery(initialQuery)
+            onInitialQueryConsumed()
         }
     }
 
@@ -314,6 +322,25 @@ fun PlanScreen(
                     item {
                         SelectedDestination(selected, onClear = vm::clearDestination)
                     }
+                    if (!state.loadingOptions &&
+                        state.options.isEmpty() &&
+                        selected.nearbyStops.isNotEmpty()
+                    ) {
+                        item {
+                            NearbyLinesCard(selected)
+                        }
+                    }
+                    if (state.options.isNotEmpty()) {
+                        item {
+                            RoutePreviewMap(
+                                options = state.options,
+                                selectedIndex = previewIndex.coerceIn(0, state.options.lastIndex),
+                                onSelect = { previewIndex = it },
+                                userLat = state.originLat ?: userLat,
+                                userLon = state.originLon ?: userLon
+                            )
+                        }
+                    }
                     if (state.loadingOptions) {
                         item {
                             Row(
@@ -516,6 +543,150 @@ private fun DestinationRow(candidate: DestinationCandidate, onClick: () -> Unit)
             tint = TextMuted,
             modifier = Modifier.size(20.dp)
         )
+    }
+}
+
+@Composable
+private fun RoutePreviewMap(
+    options: List<PlanOption>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    userLat: Double?,
+    userLon: Double?
+) {
+    val option = options.getOrNull(selectedIndex) ?: return
+    val points = buildList {
+        add(option.originStop.lat to option.originStop.lon)
+        option.secondLeg?.let {
+            add(it.fromStop.lat to it.fromStop.lon)
+            add(it.toStop.lat to it.toStop.lon)
+        }
+        option.thirdLeg?.let {
+            add(it.fromStop.lat to it.fromStop.lon)
+            add(it.toStop.lat to it.toStop.lon)
+        }
+        add(option.destinationStop.lat to option.destinationStop.lon)
+    }.distinct()
+    val previewStops = listOfNotNull(
+        option.originStop,
+        option.secondLeg?.fromStop,
+        option.thirdLeg?.fromStop,
+        option.destinationStop
+    ).distinctBy { it.id }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(250.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .border(1.dp, Divider, RoundedCornerShape(26.dp))
+        ) {
+            BusMap(
+                vehicles = emptyList(),
+                stops = previewStops,
+                selectedStop = null,
+                routeShort = option.routeShort,
+                routeColor = option.routeColor,
+                routeTextColor = option.routeTextColor,
+                shape = null,
+                extraPolyline = points,
+                userLat = userLat,
+                userLon = userLon,
+                modifier = Modifier.fillMaxSize(),
+                interactive = false,
+                fitKey = "plan-$selectedIndex-${option.routeShort}-${option.destinationStop.id}"
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Ink.copy(alpha = 0.84f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    "PRÉVIA DA ROTA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Lime
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(options.take(6)) { index, item ->
+                val selected = index == selectedIndex
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (selected) Lime else Color.White.copy(alpha = 0.06f))
+                        .border(
+                            1.dp,
+                            if (selected) Lime else Divider,
+                            RoundedCornerShape(50)
+                        )
+                        .clickable { onSelect(index) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "Rota ${index + 1}" +
+                            (item.arrivalTime?.let { " · ${TimeUtils.formatTime(it)}" } ?: ""),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) Ink else TextMain
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NearbyLinesCard(candidate: DestinationCandidate) {
+    GlassCard(padding = 16.dp) {
+        Text(
+            "LINHAS PERTO DO ENDEREÇO",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Não encontrei uma rota completa com os horários atuais. Estas linhas passam perto do destino:",
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextMuted
+        )
+        Spacer(Modifier.height(10.dp))
+        candidate.nearbyStops.take(5).forEachIndexed { index, nearby ->
+            if (index > 0) {
+                HorizontalDivider(
+                    color = Divider,
+                    modifier = Modifier.padding(vertical = 9.dp)
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = nearby.stop.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${nearby.walkMin} min a pé · " +
+                            LocationUtils.formatDistance(nearby.distanceMeters),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Mint
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = nearby.routes.take(5).joinToString(" · "),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Lime,
+                    maxLines = 2,
+                    textAlign = TextAlign.End
+                )
+            }
+        }
     }
 }
 

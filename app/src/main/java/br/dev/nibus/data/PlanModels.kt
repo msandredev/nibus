@@ -13,6 +13,13 @@ data class IndexedDirection(
     val city: City = City.SAO_JOSE
 )
 
+data class NearbyStopInfo(
+    val stop: Stop,
+    val distanceMeters: Float,
+    val walkMin: Int,
+    val routes: List<String>
+)
+
 data class DestinationCandidate(
     val stopId: Long,
     val name: String,
@@ -21,7 +28,8 @@ data class DestinationCandidate(
     val lon: Double,
     val routes: List<String>,
     val stopIds: List<Long> = listOf(stopId),
-    val city: City = City.SAO_JOSE
+    val city: City = City.SAO_JOSE,
+    val nearbyStops: List<NearbyStopInfo> = emptyList()
 ) {
     val label: String get() = name.ifBlank { street }
     val subtitle: String

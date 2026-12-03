@@ -48,6 +48,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,9 +78,11 @@ fun HomeScreen(
     onMap: () -> Unit,
     onPlan: () -> Unit,
     onRefresh: () -> Unit,
-    onSelectFavorite: (Favorite) -> Unit
+    onSelectFavorite: (Favorite) -> Unit,
+    onSearch: (String) -> Unit
 ) {
     val context = LocalContext.current
+    var homeQuery by rememberSaveable { mutableStateOf("") }
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -104,6 +109,37 @@ fun HomeScreen(
                 )
             }
 
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SearchField(
+                        value = homeQuery,
+                        onValueChange = { homeQuery = it },
+                        placeholder = "Para onde você vai?",
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (homeQuery.isBlank()) Color.White.copy(alpha = 0.06f) else Lime)
+                            .clickable(enabled = homeQuery.isNotBlank()) {
+                                onSearch(homeQuery.trim())
+                            }
+                            .padding(horizontal = 15.dp, vertical = 17.dp)
+                    ) {
+                        Text(
+                            "Buscar",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (homeQuery.isBlank()) TextMuted else Ink,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
             if (state.error != null) {
                 item { ErrorBanner(state.error, onRetry = onRefresh) }
             }
@@ -117,12 +153,7 @@ fun HomeScreen(
 
             if (state.active == null) {
                 item {
-                    EmptyState(
-                        loading = state.loadingRoutes,
-                        cityLabel = state.city.label,
-                        onSetup = onSetup,
-                        onPlan = onPlan
-                    )
+                    HomeSetupHint(onSetup = onSetup)
                 }
             } else {
                 item {
@@ -224,6 +255,50 @@ fun HomeScreen(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun HomeSetupHint(onSetup: () -> Unit) {
+    GlassCard(padding = 16.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Lime.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.DirectionsBus,
+                    contentDescription = null,
+                    tint = Lime,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(11.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Ainda não escolheu uma linha fixa",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextMain
+                )
+                Text(
+                    "Use a busca acima para ir a um endereço ou configure uma linha e parada para acompanhar o próximo ônibus.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextMuted
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Escolher linha e parada →",
+            style = MaterialTheme.typography.labelLarge,
+            color = Lime,
+            modifier = Modifier
+                .clickable(onClick = onSetup)
+                .padding(vertical = 4.dp)
         )
     }
 }
@@ -693,7 +768,7 @@ private fun MapPreview(
                 userLon = state.userLon,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp),
+                    .height(320.dp),
                 interactive = false,
                 fitKey = "home-${filter.orEmpty()}-${vehicles.size}",
                 showLabels = filter != null
