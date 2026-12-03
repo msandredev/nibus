@@ -90,10 +90,19 @@ object AddressGeocoder {
                             val name = item.optString("name").trim()
                                 .ifBlank { named?.optString("name").orEmpty().trim() }
                                 .ifBlank { null }
+                            val road = address?.optString("road").orEmpty().trim()
+                            val houseNumber = address?.optString("house_number").orEmpty().trim()
+                            // A house-number result usually has no 'name'. Show the
+                            // street plus number instead of just "308".
                             val short = name
-                                ?: display.substringBefore(',').trim().ifBlank {
-                                    address?.optString("road").orEmpty()
+                                ?: road.takeIf { it.isNotBlank() }?.let { streetName ->
+                                    if (houseNumber.isNotBlank()) {
+                                        "$streetName, $houseNumber"
+                                    } else {
+                                        streetName
+                                    }
                                 }
+                                ?: display.substringBefore(',').trim()
                             add(
                                 AddressResult(
                                     displayName = display,

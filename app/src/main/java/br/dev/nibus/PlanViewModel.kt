@@ -726,7 +726,14 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                         }
                             .thenBy { if (it.thirdLeg != null) 2 else if (it.secondLeg != null) 1 else 0 }
                     )
-                    .take(15)
+                val closeOptions = options
+                    .filter { it.destinationDistanceMeters in 0f..500f }
+                    .take(3)
+                if (closeOptions.isNotEmpty()) {
+                    options = (closeOptions + options).distinct().take(15)
+                } else {
+                    options = options.take(15)
+                }
                 var timeNote: String? = null
                 if (_state.value.timeMode == PlanTimeMode.ARRIVE && target != null) {
                     val deadline = target + 2L * 60L * 1000L
@@ -799,15 +806,17 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             (direction.routeId to direction.dir) to stop
         }
         val destinationKeys = destinationDirections.map { it.first }.toSet()
+        val destinationStopByKey = destinationDirections.toMap()
         val spatial = StopSpatialIndex(allStops)
 
         val origins = allStops
             .map { stop -> stop to LocationUtils.distanceMeters(lat, lon, stop.lat, stop.lon) }
             .filter { it.second <= 2_000f }
             .sortedBy { it.second }
-            .take(8)
+            .take(12)
 
         val seen = HashSet<String>()
+        val perLeg1 = HashMap<String, Int>()
         val candidates = mutableListOf<TransferCandidate>()
 
         outer@ for ((originStop, originDistance) in origins) {
@@ -818,27 +827,49 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 val originEntry = leg1.stops.firstOrNull { it.id == originStop.id } ?: continue
                 val downstream = leg1.stops
                     .filter { it.seq > originEntry.seq }
-                    .take(30)
+                    .take(48)
                 for (transferOut in downstream) {
                     val nearby = spatial.nearby(
                         transferOut.lat,
                         transferOut.lon,
                         800f
-                    ).take(12)
+                    ).take(24)
                     for (transferIn in nearby) {
                         val leg2s = directionsByStop[transferIn.id].orEmpty()
                             .filter {
                                 (it.routeId to it.dir) in destinationKeys &&
                                     (it.routeId != leg1.routeId || it.dir != leg1.dir)
                             }
-                            .take(3)
+                            // At busy terminals there can be many platforms.
+                            // Prefer the lines that actually get closest to the
+                            // destination instead of the first three found.
+                            .sortedBy { direction ->
+                                destinationStopByKey[direction.routeId to direction.dir]
+                                    ?.let {
+                                        LocationUtils.distanceMeters(
+                                            it.lat, it.lon,
+                                            destination.lat, destination.lon
+                                        )
+                                    } ?: Float.MAX_VALUE
+                            }
+                            .take(6)
                         for (leg2 in leg2s) {
-                            val destinationStop = leg2.stops.firstOrNull {
-                                it.id in destination.stopIds && it.seq > transferIn.seq
-                            } ?: continue
+                            val leg1Key = "${leg1.routeId}-${leg1.dir}"
+                            if ((perLeg1[leg1Key] ?: 0) >= 120) continue
+                            val destinationStop = leg2.stops
+                                .filter {
+                                    it.id in destination.stopIds && it.seq > transferIn.seq
+                                }
+                                .minByOrNull {
+                                    LocationUtils.distanceMeters(
+                                        it.lat, it.lon,
+                                        destination.lat, destination.lon
+                                    )
+                                } ?: continue
                             val key = "${leg1.routeId}-${leg1.dir}-${transferOut.id}-" +
                                 "${leg2.routeId}-${leg2.dir}-${transferIn.id}"
                             if (!seen.add(key)) continue
+                            perLeg1[leg1Key] = (perLeg1[leg1Key] ?: 0) + 1
                             val ride1 = (transferOut.scheduledSeconds() -
                                 originEntry.scheduledSeconds()).coerceAtLeast(0) / 60
                             val ride2 = (destinationStop.scheduledSeconds() -
@@ -867,7 +898,6 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                                     estimate = originWalk + ride1 + transferWalk + 2 + ride2
                                 )
                             )
-                            if (candidates.size >= 60) break@outer
                         }
                     }
                 }
@@ -876,7 +906,31 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         candidates
         }
 
-        val selected = candidates.sortedBy { it.estimate }.take(limit)
+        // Prefer candidates that leave the passenger closer to the address.
+        // A faster bus that drops 1 km away is usually worse than a slightly
+        // slower one that drops within 500 m, so the final walk is part of the
+        // score. Keep a couple of close candidates even if they are not the
+        // absolute fastest, otherwise the top-N cut can discard every option
+        // that would avoid a long final walk.
+        fun finalMeters(candidate: TransferCandidate): Float =
+            LocationUtils.distanceMeters(
+                candidate.destinationStop.lat,
+                candidate.destinationStop.lon,
+                destination.lat,
+                destination.lon
+            )
+
+        fun finalWalk(candidate: TransferCandidate): Int =
+            LocationUtils.walkingMinutes(
+                candidate.destinationStop.lat,
+                candidate.destinationStop.lon,
+                destination.lat,
+                destination.lon
+            )
+
+        val ranked = candidates.sortedBy { it.estimate + finalWalk(it) }
+        val close = ranked.filter { finalMeters(it) <= 500f }.take(2)
+        val selected = (close + ranked).distinct().take(limit + close.size)
         val semaphore = Semaphore(4)
         return coroutineScope {
             selected.map { candidate ->
@@ -1062,7 +1116,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         }
         return out
             .sortedBy { it.arrivalTime ?: Long.MAX_VALUE }
-            .take(8)
+            .take(40)
     }
 
     private suspend fun buildBridgeOptions(

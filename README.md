@@ -46,6 +46,8 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**,
 - **Desembarque mais próximo**: o planejador escolhe a parada de desembarque mais próxima do endereço e mostra o tempo/distância da caminhada final.
 - **Localização sem travar o plano**: se o GPS ainda não entregou uma posição, o app usa a última localização conhecida (ou a origem da última busca) e continua planejando. O pedido de permissão não reaparece depois de concedido.
 - **Rotas estáveis**: a atualização periódica da localização não limpa mais as opções nem volta a seleção para a Rota 1; o mapa e o cartão ficam onde você deixou.
+- **Caminhada final curta**: quando a melhor rota deixaria mais de 500 m a pé, o app procura uma conexão extra de ônibus e coloca essa alternativa no topo, mostrando o tempo/distância final menor.
+- **Número no endereço**: a busca aceita rua + número (ex.: “Rua Willibaldo Kayser, 308”) e mostra a rua com o número no resultado.
 - **Principais pontos na linha do tempo**: chips de embarque, baldeação e desembarque mostram os nomes dos pontos principais; toque em um deles para pular direto para aquela parte da rota.
 - **Endereço exato**: a busca aceita rua, número, bairro ou terminal e lista os endereços encontrados para você escolher o ponto certo — não só paradas de ônibus.
 - **Linhas perto do destino**: quando não há uma rota completa no momento, o app mostra as linhas que passam perto do endereço, com a caminhada até cada ponto.
