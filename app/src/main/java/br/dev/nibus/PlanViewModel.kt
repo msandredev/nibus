@@ -17,6 +17,8 @@ import br.dev.nibus.data.NextBus
 import br.dev.nibus.data.PlanLeg
 import br.dev.nibus.data.PlanMapLeg
 import br.dev.nibus.data.PlanOption
+import br.dev.nibus.data.SearchHistory
+import br.dev.nibus.data.SearchHistoryItem
 import br.dev.nibus.data.Store
 import br.dev.nibus.data.StopIndexRepository
 import br.dev.nibus.data.Stop
@@ -226,6 +228,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                         error = "Não encontrei paradas de ônibus perto desse endereço."
                     )
                 } else {
+                    SearchHistory.add(getApplication(), historyItem(candidate, address))
                     select(candidate)
                 }
             } catch (e: Exception) {
@@ -286,6 +289,9 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun select(candidate: DestinationCandidate) {
+        if (!selectingAddress) {
+            SearchHistory.add(getApplication(), historyItem(candidate, null))
+        }
         _state.value = _state.value.copy(
             selected = candidate,
             options = emptyList(),
@@ -300,6 +306,46 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         loadOptions(candidate, s.originLat!!, s.originLon!!)
+    }
+
+    fun applyHistory(item: SearchHistoryItem) {
+        val s = _state.value
+        val useStoredOrigin = item.originCustom
+        val lat = if (useStoredOrigin) item.originLat else (s.originLat ?: item.originLat)
+        val lon = if (useStoredOrigin) item.originLon else (s.originLon ?: item.originLon)
+        _state.value = s.copy(
+            originLat = lat,
+            originLon = lon,
+            originLabel = if (useStoredOrigin) item.originLabel else "Minha localização",
+            originCustom = useStoredOrigin,
+            timeMode = PlanTimeMode.NOW,
+            planAt = null,
+            timeNote = null,
+            error = null
+        )
+        selectAddress(item.destinationAddress())
+    }
+
+    private fun historyItem(
+        candidate: DestinationCandidate,
+        address: AddressResult?
+    ): SearchHistoryItem {
+        val s = _state.value
+        return SearchHistoryItem(
+            originLabel = s.originLabel,
+            originLat = s.originLat ?: candidate.lat,
+            originLon = s.originLon ?: candidate.lon,
+            originCustom = s.originCustom,
+            destShortName = address?.shortName ?: candidate.name,
+            destDisplayName = address?.displayName
+                ?: listOf(candidate.name, candidate.street)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · "),
+            destName = address?.name,
+            destLat = candidate.lat,
+            destLon = candidate.lon,
+            destCityName = address?.cityName ?: candidate.city.label
+        )
     }
 
     fun clearDestination() {

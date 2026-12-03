@@ -23,6 +23,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import br.dev.nibus.data.AddressResult
 import br.dev.nibus.data.City
 import br.dev.nibus.data.MetropolitanBridge
+import br.dev.nibus.data.SearchHistory
+import br.dev.nibus.data.SearchHistoryItem
 import br.dev.nibus.data.Store
 import br.dev.nibus.data.TimeUtils
 import br.dev.nibus.notify.LeaveAlarm
@@ -53,6 +55,7 @@ fun App(vm: MainViewModel = viewModel()) {
     }
     var pendingPlanQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingAddress by remember { mutableStateOf<AddressResult?>(null) }
+    var pendingHistory by remember { mutableStateOf<SearchHistoryItem?>(null) }
     var screen by rememberSaveable {
         mutableStateOf(
             when (initialScreen) {
@@ -66,6 +69,8 @@ fun App(vm: MainViewModel = viewModel()) {
     }
     val context = LocalContext.current
     val store = remember { Store(context) }
+    val history by SearchHistory.items.collectAsStateWithLifecycle()
+    LaunchedEffect(context) { SearchHistory.init(context) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
@@ -152,6 +157,11 @@ fun App(vm: MainViewModel = viewModel()) {
             onAddressSelected = { address ->
                 pendingAddress = address
                 screen = Screen.Plan
+            },
+            history = history,
+            onHistorySelected = { item ->
+                pendingHistory = item
+                screen = Screen.Plan
             }
         )
 
@@ -192,11 +202,14 @@ fun App(vm: MainViewModel = viewModel()) {
             onNavigate = navigate,
             initialQuery = pendingPlanQuery ?: planQuery,
             initialAddress = pendingAddress,
+            initialHistory = pendingHistory,
             overrideLat = planLat,
             overrideLon = planLon,
             autoSelect = planAutoSelect,
             onInitialQueryConsumed = { pendingPlanQuery = null },
-            onInitialAddressConsumed = { pendingAddress = null }
+            onInitialAddressConsumed = { pendingAddress = null },
+            onInitialHistoryConsumed = { pendingHistory = null },
+            history = history
         )
 
         Screen.Setup -> SetupScreen(

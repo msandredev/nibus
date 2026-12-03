@@ -107,6 +107,57 @@ class Store(context: Context) {
         get() = prefs.getBoolean(KEY_PERMISSIONS_ASKED, false)
         set(value) = prefs.edit().putBoolean(KEY_PERMISSIONS_ASKED, value).apply()
 
+    fun searchHistory(): List<SearchHistoryItem> {
+        val raw = prefs.getString(KEY_SEARCH_HISTORY, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        SearchHistoryItem(
+                            originLabel = o.safeString("originLabel")
+                                .ifBlank { "Minha localização" },
+                            originLat = o.safeDouble("originLat") ?: 0.0,
+                            originLon = o.safeDouble("originLon") ?: 0.0,
+                            originCustom = o.optBoolean("originCustom", false),
+                            destShortName = o.safeString("destShortName"),
+                            destDisplayName = o.safeString("destDisplayName"),
+                            destName = o.safeString("destName").ifBlank { null },
+                            destLat = o.safeDouble("destLat") ?: 0.0,
+                            destLon = o.safeDouble("destLon") ?: 0.0,
+                            destCityName = o.safeString("destCityName").ifBlank { null },
+                            createdAt = o.safeLong("createdAt", 0L)
+                        )
+                    )
+                }
+            }.filter { it.destDisplayName.isNotBlank() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveSearchHistory(list: List<SearchHistoryItem>) {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(
+                JSONObject()
+                    .put("originLabel", item.originLabel)
+                    .put("originLat", item.originLat)
+                    .put("originLon", item.originLon)
+                    .put("originCustom", item.originCustom)
+                    .put("destShortName", item.destShortName)
+                    .put("destDisplayName", item.destDisplayName)
+                    .put("destName", item.destName ?: "")
+                    .put("destLat", item.destLat)
+                    .put("destLon", item.destLon)
+                    .put("destCityName", item.destCityName ?: "")
+                    .put("createdAt", item.createdAt)
+            )
+        }
+        prefs.edit().putString(KEY_SEARCH_HISTORY, arr.toString()).apply()
+    }
+
     fun widgetSnapshot(): String? = prefs.getString(KEY_WIDGET, null)
 
     fun saveWidgetSnapshot(json: String?) {
@@ -131,5 +182,6 @@ class Store(context: Context) {
         const val KEY_CITY = "city"
         const val KEY_URBS_CODE = "urbs_code"
         const val KEY_PERMISSIONS_ASKED = "permissions_asked"
+        const val KEY_SEARCH_HISTORY = "search_history"
     }
 }

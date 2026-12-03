@@ -29,6 +29,7 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**,
 - **Hora de sair** calculada com caminhada até o ponto + folga de segurança.
 - **Localização em tempo real**: recalcula a caminhada enquanto você se move e ordena as paradas mais próximas.
 - **Busca com sugestões**: ao digitar na Início, o app já sugere endereços, números e lugares comerciais/públicos (shopping, terminal, hospital etc.) para você escolher direto.
+- **Histórico de buscas**: as últimas viagens ficam salvas; toque em uma para repetir origem, destino e abrir as opções novamente.
 - **Origem e destino editáveis**: escolha a origem (localização atual ou endereço/lugar) e o destino; é possível inverter os dois.
 - **Horários de viagem**: planeje com **Agora**, **Partir às** ou **Chegar até**, incluindo o dia seguinte quando necessário.
 - **Rotas e Acompanhar**: a sheet de rotas fica compacta; a linha do tempo só aparece no modo **Acompanhar**, deixando o mapa grande.

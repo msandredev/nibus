@@ -86,6 +86,8 @@ import br.dev.nibus.data.DestinationCandidate
 import br.dev.nibus.data.MetropolitanBridge
 import br.dev.nibus.data.PlanMapLeg
 import br.dev.nibus.data.PlanOption
+import br.dev.nibus.data.SearchHistory
+import br.dev.nibus.data.SearchHistoryItem
 import br.dev.nibus.data.Stop
 import br.dev.nibus.util.LocationUtils
 import br.dev.nibus.data.TimeUtils
@@ -107,11 +109,14 @@ fun PlanScreen(
     onNavigate: (Tab) -> Unit,
     initialQuery: String? = null,
     initialAddress: AddressResult? = null,
+    initialHistory: SearchHistoryItem? = null,
     overrideLat: Double? = null,
     overrideLon: Double? = null,
     autoSelect: Boolean = false,
     onInitialQueryConsumed: () -> Unit = {},
     onInitialAddressConsumed: () -> Unit = {},
+    onInitialHistoryConsumed: () -> Unit = {},
+    history: List<SearchHistoryItem> = emptyList(),
     vm: PlanViewModel = viewModel()
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -194,6 +199,13 @@ fun PlanScreen(
         if (initialAddress != null) {
             vm.selectAddress(initialAddress)
             onInitialAddressConsumed()
+        }
+    }
+
+    LaunchedEffect(initialHistory) {
+        if (initialHistory != null) {
+            vm.applyHistory(initialHistory)
+            onInitialHistoryConsumed()
         }
     }
 
@@ -403,6 +415,15 @@ fun PlanScreen(
                     }
                     items(state.candidates, key = { it.stopId }) { candidate ->
                         DestinationRow(candidate) { vm.select(candidate) }
+                    }
+                    if (state.query.isBlank() && history.isNotEmpty()) {
+                        item {
+                            SearchHistoryCard(
+                                items = history,
+                                onSelect = { vm.applyHistory(it) },
+                                onClear = { SearchHistory.clear(context) }
+                            )
+                        }
                     }
                     if (state.query.isBlank() && state.indexReady) {
                         item {

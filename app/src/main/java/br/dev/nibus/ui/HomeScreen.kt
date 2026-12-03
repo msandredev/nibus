@@ -70,6 +70,8 @@ import br.dev.nibus.data.AddressGeocoder
 import br.dev.nibus.data.AddressResult
 import br.dev.nibus.data.Departure
 import br.dev.nibus.data.Favorite
+import br.dev.nibus.data.SearchHistory
+import br.dev.nibus.data.SearchHistoryItem
 import br.dev.nibus.data.TimeUtils
 import br.dev.nibus.notify.LeaveAlarm
 import androidx.compose.runtime.remember
@@ -86,7 +88,9 @@ fun HomeScreen(
     onRefresh: () -> Unit,
     onSelectFavorite: (Favorite) -> Unit,
     onSearch: (String) -> Unit,
-    onAddressSelected: (AddressResult) -> Unit
+    onAddressSelected: (AddressResult) -> Unit,
+    history: List<SearchHistoryItem>,
+    onHistorySelected: (SearchHistoryItem) -> Unit
 ) {
     val context = LocalContext.current
     var homeQuery by rememberSaveable { mutableStateOf("") }
@@ -162,6 +166,16 @@ fun HomeScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                }
+            }
+
+            if (homeQuery.isBlank() && history.isNotEmpty()) {
+                item {
+                    SearchHistoryCard(
+                        items = history,
+                        onSelect = onHistorySelected,
+                        onClear = { SearchHistory.clear(context) }
+                    )
                 }
             }
 
