@@ -30,11 +30,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -47,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -63,12 +66,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import br.dev.nibus.UiState
+import br.dev.nibus.data.AddressGeocoder
+import br.dev.nibus.data.AddressResult
 import br.dev.nibus.data.Departure
 import br.dev.nibus.data.Favorite
 import br.dev.nibus.data.TimeUtils
 import br.dev.nibus.notify.LeaveAlarm
 import androidx.compose.runtime.remember
 import kotlin.math.ceil
+import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(
@@ -79,10 +85,29 @@ fun HomeScreen(
     onPlan: () -> Unit,
     onRefresh: () -> Unit,
     onSelectFavorite: (Favorite) -> Unit,
-    onSearch: (String) -> Unit
+    onSearch: (String) -> Unit,
+    onAddressSelected: (AddressResult) -> Unit
 ) {
     val context = LocalContext.current
     var homeQuery by rememberSaveable { mutableStateOf("") }
+    var homeSuggestions by remember { mutableStateOf(emptyList<AddressResult>()) }
+    var homeSearching by remember { mutableStateOf(false) }
+
+    LaunchedEffect(homeQuery) {
+        val q = homeQuery.trim()
+        if (q.length < 3) {
+            homeSuggestions = emptyList()
+            homeSearching = false
+            return@LaunchedEffect
+        }
+        homeSearching = true
+        delay(350)
+        val results = runCatching { AddressGeocoder.search(q) }.getOrDefault(emptyList())
+        if (homeQuery.trim() == q) {
+            homeSuggestions = results
+            homeSearching = false
+        }
+    }
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -136,6 +161,42 @@ fun HomeScreen(
                             color = if (homeQuery.isBlank()) TextMuted else Ink,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+            }
+
+            if (homeQuery.trim().length >= 3) {
+                item {
+                    if (homeSearching) {
+                        Text(
+                            "Buscando sugestões…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMuted,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    } else if (homeSuggestions.isNotEmpty()) {
+                        Column {
+                            Text(
+                                "SUGESTÕES",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                            )
+                            GlassCard(padding = 0.dp) {
+                                homeSuggestions.take(5).forEachIndexed { index, address ->
+                                    HomeSuggestionRow(address) {
+                                        homeQuery = address.shortName
+                                        onAddressSelected(address)
+                                    }
+                                    if (index < minOf(4, homeSuggestions.size - 1)) {
+                                        HorizontalDivider(
+                                            color = Divider,
+                                            modifier = Modifier.padding(horizontal = 14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -255,6 +316,55 @@ fun HomeScreen(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun HomeSuggestionRow(address: AddressResult, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Lime.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Rounded.Place,
+                contentDescription = null,
+                tint = Lime,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = address.shortName,
+                style = MaterialTheme.typography.titleSmall,
+                color = TextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = address.displayName,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = TextMuted,
+            modifier = Modifier.size(18.dp)
         )
     }
 }

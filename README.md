@@ -28,12 +28,13 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**,
 - **Permissões uma única vez**: localização e notificações são pedidas juntas na primeira abertura.
 - **Hora de sair** calculada com caminhada até o ponto + folga de segurança.
 - **Localização em tempo real**: recalcula a caminhada enquanto você se move e ordena as paradas mais próximas.
-- **Busca na tela inicial**: digite o endereço direto na Início; o app mostra os endereços encontrados e depois as opções de rota.
+- **Busca com sugestões**: ao digitar na Início, o app já sugere endereços, números e lugares comerciais/públicos (shopping, terminal, hospital etc.) para você escolher direto.
 - **Mapa ao vivo na tela inicial**: mapa grande com todos os veículos da cidade, com filtro por linha.
 - **Toque em um ônibus**: veja a linha, o trajeto, o sentido e os próximos horários no ponto para decidir se pega agora ou espera outro.
 - **Opções de rota no mapa**: depois de escolher o endereço, o mapa ocupa quase a tela inteira e desenha cada linha da rota na sua cor. A opção escolhida fica destacada e as outras aparecem mais suaves para comparar. As linhas urbanas de Curitiba usam o traçado oficial do GTFS (`shapes.txt`), e as metropolitanas usam o traçado da rede Metrocard; ao trocar de rota, o mapa anima o zoom para caber o percurso na tela.
 - **Paradas e baldeações**: o botão **Paradas** abre um itinerário animado com todas as paradas entre embarque e desembarque de cada linha, além das baldeações a pé, com tempo e distância.
-- **Linha do tempo da rota**: deslize a barra (ou toque em play) para ver o ônibus percorrendo o traçado; o mapa acompanha o veículo suavemente e mostra em que ponto da viagem ele está.
+- **Linha do tempo da rota**: deslize a barra (ou toque em play) para ver o ônibus percorrendo o traçado; o mapa acompanha o veículo suavemente e mostra o nome da parada em que ele está passando.
+- **Principais pontos na linha do tempo**: chips de embarque, baldeação e desembarque mostram os nomes dos pontos principais; toque em um deles para pular direto para aquela parte da rota.
 - **Endereço exato**: a busca aceita rua, número, bairro ou terminal e lista os endereços encontrados para você escolher o ponto certo — não só paradas de ônibus.
 - **Linhas perto do destino**: quando não há uma rota completa no momento, o app mostra as linhas que passam perto do endereço, com a caminhada até cada ponto.
 - **Opções de caminhada**: cada rota mostra os minutos e a distância em metros até o ponto, com alternativas em ruas próximas. Nas baldeações sem integração, o app mostra quanto você precisa andar até o outro ponto.
@@ -87,7 +88,7 @@ Requisitos: Android 8.0 (API 26) ou superior.
 ## Como usar
 
 1. Digite o destino na busca da **Início** ou toque em **“Digitar um destino”**.
-2. Digite uma rua, número, bairro ou terminal. O app lista os endereços encontrados; escolha o local exato.
+2. Digite uma rua, número, bairro, terminal ou nome de um lugar (shopping, hospital, praça…). O app sugere endereços e pontos de interesse; escolha o local exato.
 3. O app detecta a cidade e abre o mapa com as opções de rota desenhadas. Use os botões **Rota 1, Rota 2…** para comparar.
 4. Deslize a **linha do tempo** para ver o ônibus percorrendo a rota; toque em play para acompanhar automaticamente.
 5. Use **“Ver veículos”** para ver os veículos daquela linha em tempo real, ou toque na opção para acompanhar a primeira linha. Se o destino estiver na outra cidade, a opção inclui uma linha metropolitana (**E21, E11, E12 ou E32**).

@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
+import br.dev.nibus.data.AddressResult
 import br.dev.nibus.data.City
 import br.dev.nibus.data.MetropolitanBridge
 import br.dev.nibus.data.Store
@@ -51,6 +52,7 @@ fun App(vm: MainViewModel = viewModel()) {
         if (cityExtra != null) vm.selectCity(City.fromKey(cityExtra))
     }
     var pendingPlanQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingAddress by remember { mutableStateOf<AddressResult?>(null) }
     var screen by rememberSaveable {
         mutableStateOf(
             when (initialScreen) {
@@ -147,6 +149,10 @@ fun App(vm: MainViewModel = viewModel()) {
             onSearch = { query ->
                 pendingPlanQuery = query
                 screen = Screen.Plan
+            },
+            onAddressSelected = { address ->
+                pendingAddress = address
+                screen = Screen.Plan
             }
         )
 
@@ -186,10 +192,12 @@ fun App(vm: MainViewModel = viewModel()) {
             },
             onNavigate = navigate,
             initialQuery = pendingPlanQuery ?: planQuery,
+            initialAddress = pendingAddress,
             overrideLat = planLat,
             overrideLon = planLon,
             autoSelect = planAutoSelect,
-            onInitialQueryConsumed = { pendingPlanQuery = null }
+            onInitialQueryConsumed = { pendingPlanQuery = null },
+            onInitialAddressConsumed = { pendingAddress = null }
         )
 
         Screen.Setup -> SetupScreen(

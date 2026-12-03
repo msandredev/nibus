@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -76,6 +77,7 @@ import br.dev.nibus.data.AddressResult
 import br.dev.nibus.data.DestinationCandidate
 import br.dev.nibus.data.MetropolitanBridge
 import br.dev.nibus.data.PlanOption
+import br.dev.nibus.data.Stop
 import br.dev.nibus.util.LocationUtils
 import br.dev.nibus.data.TimeUtils
 
@@ -88,10 +90,12 @@ fun PlanScreen(
     onMapOption: (PlanOption) -> Unit,
     onNavigate: (Tab) -> Unit,
     initialQuery: String? = null,
+    initialAddress: AddressResult? = null,
     overrideLat: Double? = null,
     overrideLon: Double? = null,
     autoSelect: Boolean = false,
     onInitialQueryConsumed: () -> Unit = {},
+    onInitialAddressConsumed: () -> Unit = {},
     vm: PlanViewModel = viewModel()
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -131,6 +135,13 @@ fun PlanScreen(
         if (!initialQuery.isNullOrBlank()) {
             vm.setQuery(initialQuery)
             onInitialQueryConsumed()
+        }
+    }
+
+    LaunchedEffect(initialAddress) {
+        if (initialAddress != null) {
+            vm.selectAddress(initialAddress)
+            onInitialAddressConsumed()
         }
     }
 
@@ -574,6 +585,17 @@ private fun DestinationRow(candidate: DestinationCandidate, onClick: () -> Unit)
     }
 }
 
+private data class TimelineStop(
+    val label: String,
+    val stop: Stop
+)
+
+private data class TimelinePointInfo(
+    val label: String,
+    val name: String,
+    val progress: Float
+)
+
 @Composable
 private fun PlanMapScreen(
     destination: DestinationCandidate,
@@ -661,6 +683,68 @@ private fun PlanMapScreen(
         startTime + ((endTime - startTime) * progress).toLong()
     } else {
         startTime
+    }
+    val timelineStops = androidx.compose.runtime.remember(option) {
+        buildList {
+            option.mapLegs.firstOrNull()?.stops?.firstOrNull()?.let {
+                add(TimelineStop("Embarque", it))
+            }
+            option.mapLegs.drop(1).forEachIndexed { i, leg ->
+                leg.stops.firstOrNull()?.let {
+                    add(
+                        TimelineStop(
+                            if (option.mapLegs.size > 2) "Baldeação ${i + 1}" else "Baldeação",
+                            it
+                        )
+                    )
+                }
+            }
+            option.mapLegs.lastOrNull()?.stops?.lastOrNull()?.let {
+                add(TimelineStop("Desembarque", it))
+            }
+        }.distinctBy { it.stop.id }
+    }
+    val mainPoints = androidx.compose.runtime.remember(
+        timelineStops, routePoints, cumulative
+    ) {
+        val total = cumulative.lastOrNull() ?: 0f
+        timelineStops.map { item ->
+            val nearest = if (routePoints.isEmpty()) {
+                0
+            } else {
+                routePoints.indices.minByOrNull { i ->
+                    LocationUtils.distanceMeters(
+                        routePoints[i].first,
+                        routePoints[i].second,
+                        item.stop.lat,
+                        item.stop.lon
+                    )
+                } ?: 0
+            }
+            TimelinePointInfo(
+                label = item.label,
+                name = item.stop.title,
+                progress = if (total > 0f) {
+                    (cumulative[nearest] / total).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+            )
+        }
+    }
+    val currentStop = androidx.compose.runtime.remember(busPoint, option) {
+        val point = busPoint
+        if (point == null) {
+            null
+        } else {
+            option.mapLegs.flatMap { it.stops }
+                .distinctBy { it.id }
+                .minByOrNull {
+                    LocationUtils.distanceMeters(
+                        point.first, point.second, it.lat, it.lon
+                    )
+                }
+        }
     }
     val polylines = androidx.compose.runtime.remember(options, index) {
         buildList {
@@ -852,6 +936,43 @@ private fun PlanMapScreen(
                                 }
                                 .padding(start = 8.dp, top = 4.dp, bottom = 4.dp)
                         )
+                    }
+                }
+                Text(
+                    text = "Passando por: ${currentStop?.title ?: "—"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMain,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(5.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(mainPoints) { point ->
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 170.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .clickable {
+                                    progress = point.progress
+                                    touching = true
+                                    playing = false
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                point.label.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted
+                            )
+                            Text(
+                                point.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

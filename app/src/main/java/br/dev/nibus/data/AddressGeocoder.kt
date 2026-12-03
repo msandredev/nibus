@@ -17,7 +17,8 @@ data class AddressResult(
     val shortName: String,
     val lat: Double,
     val lon: Double,
-    val cityName: String?
+    val cityName: String?,
+    val name: String? = null
 )
 
 /**
@@ -42,7 +43,7 @@ object AddressGeocoder {
 
     suspend fun search(query: String): List<AddressResult> = withContext(Dispatchers.IO) {
         val normalized = query.trim()
-        if (normalized.length < 4) return@withContext emptyList()
+        if (normalized.length < 3) return@withContext emptyList()
         cache[normalized]?.let { return@withContext it }
 
         mutex.withLock {
@@ -55,7 +56,8 @@ object AddressGeocoder {
                 .addQueryParameter("q", normalized)
                 .addQueryParameter("format", "jsonv2")
                 .addQueryParameter("addressdetails", "1")
-                .addQueryParameter("limit", "6")
+                .addQueryParameter("limit", "8")
+                .addQueryParameter("namedetails", "1")
                 .addQueryParameter("countrycodes", "br")
                 .addQueryParameter("viewbox", "-49.75,-25.95,-48.75,-25.15")
                 .addQueryParameter("bounded", "1")
@@ -84,16 +86,22 @@ object AddressGeocoder {
                                 address?.optString("municipality"),
                                 address?.optString("county")
                             ).firstOrNull { !it.isNullOrBlank() }
-                            val short = address?.optString("road").orEmpty().ifBlank {
-                                display.substringBefore(',')
-                            }
+                            val named = item.optJSONObject("namedetails")
+                            val name = item.optString("name").trim()
+                                .ifBlank { named?.optString("name").orEmpty().trim() }
+                                .ifBlank { null }
+                            val short = name
+                                ?: display.substringBefore(',').trim().ifBlank {
+                                    address?.optString("road").orEmpty()
+                                }
                             add(
                                 AddressResult(
                                     displayName = display,
                                     shortName = short,
                                     lat = lat,
                                     lon = lon,
-                                    cityName = cityName
+                                    cityName = cityName,
+                                    name = name
                                 )
                             )
                         }
