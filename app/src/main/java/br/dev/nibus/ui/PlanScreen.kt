@@ -87,6 +87,7 @@ import br.dev.nibus.data.MetropolitanBridge
 import br.dev.nibus.data.PlanMapLeg
 import br.dev.nibus.data.PlanOption
 import br.dev.nibus.data.SearchHistory
+import br.dev.nibus.data.WalkingRouter
 import br.dev.nibus.data.SearchHistoryItem
 import br.dev.nibus.data.Stop
 import br.dev.nibus.util.LocationUtils
@@ -950,6 +951,53 @@ private fun planLegPoints(leg: PlanMapLeg): List<Pair<Double, Double>> {
     return decoded ?: leg.points
 }
 
+private fun nearestPointIndex(
+    points: List<Pair<Double, Double>>,
+    stop: Stop?
+): Int {
+    if (stop == null || points.isEmpty()) return -1
+    return points.indices.minByOrNull { i ->
+        LocationUtils.distanceMeters(
+            points[i].first, points[i].second, stop.lat, stop.lon
+        )
+    } ?: -1
+}
+
+private fun legRiddenPoints(leg: PlanMapLeg): List<Pair<Double, Double>> {
+    val points = planLegPoints(leg)
+    if (points.size < 2) return points
+    val board = nearestPointIndex(points, leg.stops.firstOrNull())
+    val alight = nearestPointIndex(points, leg.stops.lastOrNull())
+    return if (board >= 0 && alight > board) {
+        points.subList(board, alight + 1)
+    } else {
+        points
+    }
+}
+
+private fun legSplit(
+    leg: PlanMapLeg
+): Triple<List<Pair<Double, Double>>, List<Pair<Double, Double>>, List<Pair<Double, Double>>> {
+    val points = planLegPoints(leg)
+    if (points.size < 2) return Triple(emptyList(), points, emptyList())
+    val board = nearestPointIndex(points, leg.stops.firstOrNull())
+    val alight = nearestPointIndex(points, leg.stops.lastOrNull())
+    if (board < 0 || alight <= board) {
+        return Triple(emptyList(), points, emptyList())
+    }
+    return Triple(
+        points.subList(0, board + 1),
+        points.subList(board, alight + 1),
+        points.subList(alight, points.size)
+    )
+}
+
+private data class WalkSegment(
+    val key: String,
+    val from: Pair<Double, Double>,
+    val to: Pair<Double, Double>
+)
+
 @Composable
 private fun PlanMapScreen(
     destination: DestinationCandidate,
@@ -989,7 +1037,7 @@ private fun PlanMapScreen(
     }
     val option = options[index]
     val legGeometries = androidx.compose.runtime.remember(index, option) {
-        option.mapLegs.map { planLegPoints(it) }
+        option.mapLegs.map { legRiddenPoints(it) }
     }
     val routePoints = androidx.compose.runtime.remember(legGeometries) {
         legGeometries.flatten().fold(mutableListOf<Pair<Double, Double>>()) { acc, point ->
@@ -1030,6 +1078,56 @@ private fun PlanMapScreen(
         }
     }
     val currentLeg = option.mapLegs.getOrNull(currentLegIndex)
+    val walkSegments = androidx.compose.runtime.remember(option, userLat, userLon, destination) {
+        buildList {
+            if (userLat != null && userLon != null) {
+                add(
+                    WalkSegment(
+                        "origin",
+                        userLat to userLon,
+                        option.originStop.lat to option.originStop.lon
+                    )
+                )
+            }
+            option.mapLegs.zipWithNext().forEachIndexed { index, pair ->
+                val from = pair.first.stops.lastOrNull()
+                val to = pair.second.stops.firstOrNull()
+                if (from != null && to != null) {
+                    add(
+                        WalkSegment(
+                            "transfer-$index",
+                            from.lat to from.lon,
+                            to.lat to to.lon
+                        )
+                    )
+                }
+            }
+            option.mapLegs.lastOrNull()?.stops?.lastOrNull()?.let { last ->
+                add(
+                    WalkSegment(
+                        "destination",
+                        last.lat to last.lon,
+                        destination.lat to destination.lon
+                    )
+                )
+            }
+        }
+    }
+    var walkPaths by androidx.compose.runtime.remember(option) {
+        mutableStateOf<Map<String, List<Pair<Double, Double>>>>(emptyMap())
+    }
+    LaunchedEffect(walkSegments) {
+        val result = mutableMapOf<String, List<Pair<Double, Double>>>()
+        walkSegments.forEach { segment ->
+            result[segment.key] = WalkingRouter.route(
+                segment.from.first,
+                segment.from.second,
+                segment.to.first,
+                segment.to.second
+            )
+        }
+        walkPaths = result
+    }
     val cumulative = androidx.compose.runtime.remember(routePoints) {
         val distances = FloatArray(routePoints.size)
         for (i in 1 until routePoints.size) {
@@ -1142,51 +1240,52 @@ private fun PlanMapScreen(
                 }
         }
     }
-    val polylines = androidx.compose.runtime.remember(options, index) {
+    val polylines = androidx.compose.runtime.remember(options, index, walkPaths) {
         buildList {
             option.mapLegs.forEach { leg ->
-                if (leg.points.size >= 2) {
+                val (before, ridden, after) = legSplit(leg)
+                val base = parseHexColor(leg.color) ?: Lime
+                if (before.size >= 2) {
                     add(
                         MapPolyline(
-                            points = leg.points,
-                            color = (parseHexColor(leg.color) ?: Lime).toArgb(),
-                            width = 11f,
-                            shape = leg.shape
+                            points = before,
+                            color = base.copy(alpha = 0.20f).toArgb(),
+                            width = 5f
+                        )
+                    )
+                }
+                if (ridden.size >= 2) {
+                    add(
+                        MapPolyline(
+                            points = ridden,
+                            color = base.toArgb(),
+                            width = 11f
+                        )
+                    )
+                }
+                if (after.size >= 2) {
+                    add(
+                        MapPolyline(
+                            points = after,
+                            color = base.copy(alpha = 0.20f).toArgb(),
+                            width = 5f
                         )
                     )
                 }
             }
-            val walkColor = 0xFFE8F0EA.toInt()
-            fun walk(a: Pair<Double, Double>, b: Pair<Double, Double>) {
-                if (a != b) {
+            walkSegments.forEach { segment ->
+                val points = walkPaths[segment.key]
+                    ?: listOf(segment.from, segment.to)
+                if (points.size >= 2) {
                     add(
                         MapPolyline(
-                            points = listOf(a, b),
-                            color = walkColor,
+                            points = points,
+                            color = 0xFFE8F0EA.toInt(),
                             width = 6f,
                             dashed = true
                         )
                     )
                 }
-            }
-            if (userLat != null && userLon != null) {
-                walk(
-                    userLat to userLon,
-                    option.originStop.lat to option.originStop.lon
-                )
-            }
-            option.mapLegs.zipWithNext().forEach { (fromLeg, toLeg) ->
-                val from = fromLeg.stops.lastOrNull()
-                val to = toLeg.stops.firstOrNull()
-                if (from != null && to != null) {
-                    walk(from.lat to from.lon, to.lat to to.lon)
-                }
-            }
-            option.mapLegs.lastOrNull()?.stops?.lastOrNull()?.let { last ->
-                walk(
-                    last.lat to last.lon,
-                    destination.lat to destination.lon
-                )
             }
         }
     }
@@ -1530,6 +1629,19 @@ private fun PlanMapScreen(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (option.destinationWalkMin > 0) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "Desça e ande ${option.destinationWalkMin} min · " +
+                            LocationUtils.formatDistance(
+                                option.destinationDistanceMeters
+                            ) + " até ${destination.label}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Mint,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (timeNote != null) {
                     Spacer(Modifier.height(5.dp))
                     Text(

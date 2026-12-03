@@ -99,7 +99,7 @@ fun MapScreen(
             userLon = state.userLon,
             modifier = Modifier.fillMaxSize(),
             interactive = true,
-            fitKey = "map-${filter.orEmpty()}-${vehicles.size}",
+            fitKey = "map-${filter.orEmpty()}",
             fitPadding = 170,
             selectedVehicleId = details?.vehicle?.id,
             showLabels = filter != null,

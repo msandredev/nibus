@@ -556,9 +556,13 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 val directCandidates = withContext(Dispatchers.Default) {
                     val list = mutableListOf<OriginCandidate>()
                     for (direction in index) {
-                        val destinationStop = direction.stops.firstOrNull {
-                            it.id in destination.stopIds
-                        } ?: continue
+                        val destinationStop = direction.stops
+                            .filter { it.id in destination.stopIds }
+                            .minByOrNull {
+                                LocationUtils.distanceMeters(
+                                    it.lat, it.lon, destination.lat, destination.lon
+                                )
+                            } ?: continue
                         val origin = direction.stops
                             .filter { it.seq < destinationStop.seq }
                             .map { stop ->
@@ -617,8 +621,32 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 var options = (directOptions + transferOptions + crossCityOptions)
+                    .map { option ->
+                        val meters = LocationUtils.distanceMeters(
+                            option.destinationStop.lat,
+                            option.destinationStop.lon,
+                            destination.lat,
+                            destination.lon
+                        )
+                        option.copy(
+                            destinationDistanceMeters = meters,
+                            destinationWalkMin = if (meters < 30f) {
+                                0
+                            } else {
+                                LocationUtils.walkingMinutes(
+                                    option.destinationStop.lat,
+                                    option.destinationStop.lon,
+                                    destination.lat,
+                                    destination.lon
+                                )
+                            }
+                        )
+                    }
                     .sortedWith(
-                        compareBy<PlanOption> { it.arrivalTime ?: Long.MAX_VALUE }
+                        compareBy<PlanOption> {
+                            (it.arrivalTime ?: Long.MAX_VALUE) +
+                                it.destinationWalkMin * 60_000L
+                        }
                             .thenBy { if (it.thirdLeg != null) 2 else if (it.secondLeg != null) 1 else 0 }
                     )
                     .take(15)
@@ -682,8 +710,13 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         val destinationDirections = index.mapNotNull { direction ->
-            val stop = direction.stops.firstOrNull { it.id in destination.stopIds }
-                ?: return@mapNotNull null
+            val stop = direction.stops
+                .filter { it.id in destination.stopIds }
+                .minByOrNull {
+                    LocationUtils.distanceMeters(
+                        it.lat, it.lon, destination.lat, destination.lon
+                    )
+                } ?: return@mapNotNull null
             (direction.routeId to direction.dir) to stop
         }
         val destinationKeys = destinationDirections.map { it.first }.toSet()
@@ -711,7 +744,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                     val nearby = spatial.nearby(
                         transferOut.lat,
                         transferOut.lon,
-                        350f
+                        800f
                     ).take(12)
                     for (transferIn in nearby) {
                         val leg2s = directionsByStop[transferIn.id].orEmpty()
@@ -1047,9 +1080,13 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                         val board = direction.stops.firstOrNull {
                             it.id in toPlatformIds
                         } ?: return@mapNotNull null
-                        val target = direction.stops.firstOrNull {
-                            it.id in destination.stopIds && it.seq > board.seq
-                        } ?: return@mapNotNull null
+                        val target = direction.stops
+                            .filter { it.id in destination.stopIds && it.seq > board.seq }
+                            .minByOrNull {
+                                LocationUtils.distanceMeters(
+                                    it.lat, it.lon, destination.lat, destination.lon
+                                )
+                            } ?: return@mapNotNull null
                         val ride = (target.scheduledSeconds() -
                             board.scheduledSeconds()).coerceAtLeast(0) / 60
                         LastLegCandidate(direction, board, target, ride)
@@ -1251,6 +1288,109 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             )
             if (bridgeDeparture != null) {
                 combine(null, bridgeDeparture, walkMin, walkMin, walkMeters)
+
+                // E21/E11/E12/E32 + up to two CWB lines. This gives options that
+                // drop the passenger closer to the address when a direct bus
+                // from the terminal would leave a long final walk.
+                val bridgeDirection = MetropolitanGuide.best(
+                    line.shortName, fromStop, toStop
+                )
+                val bridgeShape = bridgeDirection?.shape
+                    ?: MetropolitanShapes.shape(line.shortName)
+                val bridgeStops = bridgeDirection?.let {
+                    MetropolitanGuide.slice(it, fromStop, toStop)
+                } ?: listOf(fromStop, toStop)
+                val bridgeLeg = PlanLeg(
+                    routeId = line.routeId,
+                    routeShort = line.shortName,
+                    routeName = line.name,
+                    direction = if (forward) 0 else 1,
+                    headsign = toTerminal.displayName,
+                    fromStop = fromStop,
+                    toStop = toStop,
+                    departure = bridgeDeparture,
+                    rideMinutes = line.rideMinutes,
+                    live = false,
+                    routeColor = line.color,
+                    routeTextColor = line.textColor,
+                    metropolitan = true
+                )
+                val bridgeMapLeg = PlanMapLeg(
+                    routeShort = line.shortName,
+                    routeName = line.name,
+                    color = line.color,
+                    textColor = line.textColor,
+                    points = listOf(
+                        fromStop.lat to fromStop.lon,
+                        toStop.lat to toStop.lon
+                    ),
+                    stops = bridgeStops,
+                    shape = bridgeShape
+                )
+                val bridgeArrival = bridgeDeparture + line.rideMinutes * 60_000L
+                val cwbOptions = buildTransferOptions(
+                    destination = destination,
+                    lat = toStop.lat,
+                    lon = toStop.lon,
+                    bufferMin = bufferMin,
+                    now = bridgeArrival,
+                    limit = 4
+                )
+                for (cwb in cwbOptions) {
+                    val cwbSecond = cwb.secondLeg ?: continue
+                    val cwbFirstTo = cwb.mapLegs.firstOrNull()
+                        ?.stops?.lastOrNull()
+                        ?: cwbSecond.fromStop
+                    val cwbFirst = PlanLeg(
+                        routeId = cwb.routeId,
+                        routeShort = cwb.routeShort,
+                        routeName = cwb.routeName,
+                        direction = cwb.direction,
+                        headsign = cwb.headsign,
+                        fromStop = cwb.originStop,
+                        toStop = cwbFirstTo,
+                        departure = cwb.nextTime ?: bridgeArrival,
+                        rideMinutes = cwb.rideMinutes,
+                        live = cwb.live,
+                        vehicleId = cwb.vehicleId,
+                        routeColor = cwb.routeColor,
+                        routeTextColor = cwb.routeTextColor
+                    )
+                    out.add(
+                        PlanOption(
+                            routeId = line.routeId,
+                            routeShort = line.shortName,
+                            routeName = line.name,
+                            direction = bridgeLeg.direction,
+                            headsign = bridgeLeg.headsign,
+                            originStop = fromStop,
+                            destinationStop = cwb.destinationStop,
+                            distanceMeters = walkMeters,
+                            walkMin = walkMin,
+                            nextTime = bridgeDeparture,
+                            leaveAt = bridgeDeparture -
+                                (walkMin + bufferMin) * 60_000L,
+                            live = false,
+                            rideMinutes = line.rideMinutes,
+                            city = fromCity,
+                            routeColor = line.color,
+                            routeTextColor = line.textColor,
+                            secondLeg = cwbFirst,
+                            transferName = toStop.title,
+                            transferWalkMin = cwb.walkMin,
+                            transferDistanceMeters = LocationUtils.distanceMeters(
+                                toStop.lat, toStop.lon,
+                                cwb.originStop.lat, cwb.originStop.lon
+                            ),
+                            thirdLeg = cwbSecond,
+                            transferName2 = cwb.transferName,
+                            transferWalkMin2 = cwb.transferWalkMin,
+                            transferDistanceMeters2 = cwb.transferDistanceMeters,
+                            arrivalTime = cwb.arrivalTime,
+                            mapLegs = listOf(bridgeMapLeg) + cwb.mapLegs
+                        )
+                    )
+                }
             }
         }
 

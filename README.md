@@ -34,14 +34,16 @@ Começou em **São José dos Pinhais (PR)** e agora também atende **Curitiba**,
 - **Horários de viagem**: planeje com **Agora**, **Partir às** ou **Chegar até**, incluindo o dia seguinte quando necessário.
 - **Rotas e Acompanhar**: a sheet de rotas fica compacta; a linha do tempo só aparece no modo **Acompanhar**, deixando o mapa grande.
 - **Mapa limpo**: no modo Rotas aparece só a rota escolhida, com caminhadas tracejadas; os outros veículos ficam no mapa de Linhas/Acompanhar.
-- **Mapa ao vivo na tela inicial**: mapa grande com todos os veículos da cidade, com filtro por linha.
+- **Mapa ao vivo na tela inicial**: mapa grande com todos os veículos da cidade, com filtro por linha e botão de expandir. O mapa fica parado; os veículos se movem.
 - **Toque em um ônibus**: veja a linha, o trajeto, o sentido e os próximos horários no ponto para decidir se pega agora ou espera outro.
 - **Opções de rota no mapa**: depois de escolher o endereço, o mapa ocupa quase a tela inteira e desenha cada linha da rota na sua cor. A opção escolhida fica destacada e as outras aparecem mais suaves para comparar. As linhas urbanas de Curitiba usam o traçado oficial do GTFS (`shapes.txt`), e as metropolitanas usam o traçado da rede Metrocard; ao trocar de rota, o mapa anima o zoom para caber o percurso na tela.
 - **Paradas e baldeações**: o botão **Paradas** abre um itinerário animado com todas as paradas entre embarque e desembarque de cada linha, além das baldeações a pé, com tempo e distância.
 - **Linha do tempo da rota**: deslize a barra (ou toque em play) para ver o ônibus percorrendo o traçado; o mapa acompanha o veículo suavemente e mostra o nome da parada em que ele está passando.
 - **Ônibus atual na linha do tempo**: o pino muda de linha nas baldeações e mostra o número e o nome da linha (ex.: 500 · LIGEIRÃO BOQUEIRÃO) conforme o trecho.
 - **Principais paradas no cartão**: embarque, baldeações e desembarque aparecem em uma lista curta no próprio cartão, com o número da linha e opção de pular para aquele ponto.
-- **Trechos a pé tracejados**: a caminhada da sua localização até o primeiro ponto, entre as baldeações e do desembarque até o destino é desenhada com linha pontilhada no mapa.
+- **Trechos a pé tracejados**: a caminhada da sua localização até o primeiro ponto, entre as baldeações e do desembarque até o destino é desenhada com linha pontilhada no mapa, seguindo as ruas.
+- **Trecho do ônibus destacado**: antes do embarque e depois do desembarque, a linha da ônibus aparece mais suave; só o trecho que você realmente vai percorrer fica forte.
+- **Desembarque mais próximo**: o planejador escolhe a parada de desembarque mais próxima do endereço e mostra o tempo/distância da caminhada final.
 - **Principais pontos na linha do tempo**: chips de embarque, baldeação e desembarque mostram os nomes dos pontos principais; toque em um deles para pular direto para aquela parte da rota.
 - **Endereço exato**: a busca aceita rua, número, bairro ou terminal e lista os endereços encontrados para você escolher o ponto certo — não só paradas de ônibus.
 - **Linhas perto do destino**: quando não há uma rota completa no momento, o app mostra as linhas que passam perto do endereço, com a caminhada até cada ponto.

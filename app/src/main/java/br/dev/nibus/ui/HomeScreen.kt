@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -893,7 +894,7 @@ private fun MapPreview(
                     .fillMaxWidth()
                     .height(320.dp),
                 interactive = false,
-                fitKey = "home-${filter.orEmpty()}-${vehicles.size}",
+                fitKey = "home-${filter.orEmpty()}",
                 showLabels = filter != null
             )
             Row(
@@ -926,7 +927,14 @@ private fun MapPreview(
                     color = if (vehicles.isNotEmpty() && state.city.realtime) Mint else TextMuted
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("→", color = Lime, style = MaterialTheme.typography.titleMedium)
+                Icon(
+                Icons.Rounded.OpenInFull,
+                contentDescription = "Expandir mapa",
+                tint = Lime,
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text("→", color = Lime, style = MaterialTheme.typography.titleMedium)
             }
         }
     }

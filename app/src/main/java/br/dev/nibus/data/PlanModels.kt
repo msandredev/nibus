@@ -95,5 +95,7 @@ data class PlanOption(
     val transferWalkMin2: Int = 0,
     val transferDistanceMeters2: Float? = null,
     val arrivalTime: Long? = null,
+    val destinationWalkMin: Int = 0,
+    val destinationDistanceMeters: Float = 0f,
     val mapLegs: List<PlanMapLeg> = emptyList()
 )
