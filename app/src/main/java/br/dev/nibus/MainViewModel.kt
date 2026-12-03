@@ -193,6 +193,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 applyLocation(location)
             }
         }
+        // Use the cached fix right away. Waiting for a fresh GPS fix can take
+        // minutes indoors and used to make the planner think there was no
+        // location even though permission had already been granted.
+        LocationUtils.lastKnown(getApplication())?.let { applyLocation(it) }
         locationTracker?.start()
     }
 
@@ -238,6 +242,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (favorites != s.favorites) {
             persistCurrentFavorites(favorites)
         }
+        Store(getApplication()).saveLastOrigin(
+            location.latitude,
+            location.longitude,
+            "Minha localização"
+        )
         _state.value = s.copy(
             userLat = location.latitude,
             userLon = location.longitude,

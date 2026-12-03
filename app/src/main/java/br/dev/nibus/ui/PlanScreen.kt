@@ -2,6 +2,7 @@ package br.dev.nibus.ui
 
 import android.Manifest
 import android.app.TimePickerDialog
+import android.content.Context
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DirectionsBus
+import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,7 +59,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -74,6 +78,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
@@ -92,6 +99,15 @@ import br.dev.nibus.data.SearchHistoryItem
 import br.dev.nibus.data.Stop
 import br.dev.nibus.util.LocationUtils
 import br.dev.nibus.data.TimeUtils
+
+private fun hasLocationPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
 
 private fun sameDay(a: Long, b: Long): Boolean {
     val ca = Calendar.getInstance().apply { timeInMillis = a }
@@ -124,7 +140,9 @@ fun PlanScreen(
     val selected = state.selected
     val indexError = state.indexError
     var previewIndex by androidx.compose.runtime.remember { mutableStateOf(0) }
-    LaunchedEffect(state.options) { previewIndex = 0 }
+    // Reset the preview only when the destination changes. Recomputing the
+    // options (GPS refresh) must not throw the user back to route 1.
+    LaunchedEffect(selected?.stopId, selected?.lat, selected?.lon) { previewIndex = 0 }
     val planError = state.error
     val context = LocalContext.current
     var showOriginDialog by androidx.compose.runtime.remember { mutableStateOf(false) }
@@ -163,22 +181,34 @@ fun PlanScreen(
             "Chegar ${dayPrefix}até ${TimeUtils.formatTime(it)}"
         } ?: "Chegar"
     }
-    val locationGranted = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.ACCESS_FINE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.ACCESS_COARSE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var locationGranted by remember { mutableStateOf(hasLocationPermission(context)) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                locationGranted = hasLocationPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
-        if (granted.values.any { it }) {
+        val ok = granted.values.any { it } || hasLocationPermission(context)
+        locationGranted = ok
+        if (ok) {
             onLocationGranted()
             Toast.makeText(context, "Localização ativada", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(context, "Permissão de localização negada", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // If the permission was already granted elsewhere but the location fix is
+    // not available yet, ask the main view model to use the cached position.
+    LaunchedEffect(locationGranted, state.hasLocation) {
+        if (locationGranted && !state.hasLocation) onLocationGranted()
     }
 
     LaunchedEffect(userLat, userLon, overrideLat, overrideLon) {
@@ -324,24 +354,30 @@ fun PlanScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        if (locationGranted) "Obtendo sua localização…" else "Ative sua localização",
+                                        if (locationGranted) {
+                                            "Obtendo sua localização…"
+                                        } else {
+                                            "Ative sua localização"
+                                        },
                                         style = MaterialTheme.typography.titleMedium,
                                         color = TextMain
                                     )
                                     Text(
-                                        "Precisamos dela para saber quais ônibus estão perto de você.",
+                                        if (locationGranted) {
+                                            "Já temos permissão. Usando a última posição conhecida."
+                                        } else {
+                                            "Precisamos dela para saber quais ônibus estão perto de você."
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = TextMuted
                                     )
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Lime)
-                                        .clickable {
-                                            if (locationGranted) {
-                                                onLocationGranted()
-                                            } else {
+                                if (!locationGranted) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Lime)
+                                            .clickable {
                                                 permissionLauncher.launch(
                                                     arrayOf(
                                                         Manifest.permission.ACCESS_FINE_LOCATION,
@@ -349,14 +385,14 @@ fun PlanScreen(
                                                     )
                                                 )
                                             }
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 9.dp)
-                                ) {
-                                    Text(
-                                        if (locationGranted) "Tentar" else "Permitir",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Ink
-                                    )
+                                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                                    ) {
+                                        Text(
+                                            "Permitir",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Ink
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1011,7 +1047,7 @@ private fun PlanMapScreen(
     userLat: Double?,
     userLon: Double?
 ) {
-    var selectedIndex by androidx.compose.runtime.remember(options) { mutableStateOf(0) }
+    var selectedIndex by androidx.compose.runtime.remember { mutableStateOf(0) }
     var showItinerary by androidx.compose.runtime.remember { mutableStateOf(false) }
     var showStopsInFollow by androidx.compose.runtime.remember { mutableStateOf(false) }
     var mode by androidx.compose.runtime.remember { mutableStateOf(PlanMapMode.ROTAS) }
@@ -1113,7 +1149,7 @@ private fun PlanMapScreen(
             }
         }
     }
-    var walkPaths by androidx.compose.runtime.remember(option) {
+    var walkPaths by androidx.compose.runtime.remember(walkSegments) {
         mutableStateOf<Map<String, List<Pair<Double, Double>>>>(emptyMap())
     }
     LaunchedEffect(walkSegments) {
@@ -1127,6 +1163,7 @@ private fun PlanMapScreen(
             )
         }
         walkPaths = result
+        if (result.isNotEmpty()) fitRequest++
     }
     val cumulative = androidx.compose.runtime.remember(routePoints) {
         val distances = FloatArray(routePoints.size)
@@ -1562,7 +1599,10 @@ private fun PlanMapScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            GlassCard(padding = 12.dp) {
+            GlassCard(
+                padding = 12.dp,
+                modifier = Modifier.clickable { showItinerary = true }
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         modifier = Modifier.weight(1f),
@@ -1613,34 +1653,52 @@ private fun PlanMapScreen(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = buildString {
-                        append("Ande ${option.walkMin} min · ")
-                        append(LocationUtils.formatDistance(option.distanceMeters))
-                        append(" até ${option.originStop.title}")
-                        val transfers = listOfNotNull(option.secondLeg, option.thirdLeg).size
-                        if (transfers > 0) {
-                            append(" · $transfers baldeação")
-                            if (transfers > 1) append("ões")
-                        }
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (option.destinationWalkMin > 0) {
-                    Spacer(Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.DirectionsWalk,
+                        contentDescription = "Caminhada até o ponto",
+                        tint = TextMuted,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = "Desça e ande ${option.destinationWalkMin} min · " +
-                            LocationUtils.formatDistance(
-                                option.destinationDistanceMeters
-                            ) + " até ${destination.label}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Mint,
+                        text = buildString {
+                            append("Ande ${option.walkMin} min · ")
+                            append(LocationUtils.formatDistance(option.distanceMeters))
+                            append(" até ${option.originStop.title}")
+                            val transfers = listOfNotNull(option.secondLeg, option.thirdLeg).size
+                            if (transfers > 0) {
+                                append(" · $transfers baldeação")
+                                if (transfers > 1) append("ões")
+                            }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextMuted,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (option.destinationWalkMin > 0) {
+                    Spacer(Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.DirectionsWalk,
+                            contentDescription = "Caminhada até o destino",
+                            tint = Mint,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "Desça e ande ${option.destinationWalkMin} min · " +
+                                LocationUtils.formatDistance(
+                                    option.destinationDistanceMeters
+                                ) + " até ${destination.label}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Mint,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 if (timeNote != null) {
                     Spacer(Modifier.height(5.dp))
@@ -2018,12 +2076,21 @@ private fun NearbyLinesCard(candidate: DestinationCandidate) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "${nearby.walkMin} min a pé · " +
-                            LocationUtils.formatDistance(nearby.distanceMeters),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Mint
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.DirectionsWalk,
+                            contentDescription = "Caminhada",
+                            tint = Mint,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "${nearby.walkMin} min a pé · " +
+                                LocationUtils.formatDistance(nearby.distanceMeters),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Mint
+                        )
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -2162,12 +2229,21 @@ private fun OptionCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Text(
-                    text = "${option.walkMin} min · " +
-                        LocationUtils.formatDistance(option.distanceMeters),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Mint
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.DirectionsWalk,
+                        contentDescription = "Caminhada até o ponto",
+                        tint = Mint,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "${option.walkMin} min · " +
+                            LocationUtils.formatDistance(option.distanceMeters),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Mint
+                    )
+                }
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

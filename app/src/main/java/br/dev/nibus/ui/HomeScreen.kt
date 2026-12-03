@@ -902,6 +902,7 @@ private fun MapPreview(
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
                     .background(SurfaceDark.copy(alpha = 0.86f))
+                    .clickable(onClick = onOpen)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -927,14 +928,21 @@ private fun MapPreview(
                     color = if (vehicles.isNotEmpty() && state.city.realtime) Mint else TextMuted
                 )
                 Spacer(Modifier.width(8.dp))
-                Icon(
-                Icons.Rounded.OpenInFull,
-                contentDescription = "Expandir mapa",
-                tint = Lime,
-                modifier = Modifier.size(17.dp)
-            )
-            Spacer(Modifier.width(4.dp))
-            Text("→", color = Lime, style = MaterialTheme.typography.titleMedium)
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Lime.copy(alpha = 0.16f))
+                        .clickable(onClick = onOpen),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.OpenInFull,
+                        contentDescription = "Expandir mapa",
+                        tint = Lime,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
         }
     }

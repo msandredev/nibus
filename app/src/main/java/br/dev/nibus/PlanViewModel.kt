@@ -78,10 +78,39 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var geocodeJob: Job? = null
     private var loadJob: Job? = null
+    private var optionsJob: Job? = null
     private var selectingAddress = false
     private var city: City = City.fromKey(Store(application).city)
 
     init {
+        // Reuse the last known position immediately. A fresh GPS fix can take
+        // a long time (especially indoors) and used to leave the planner with
+        // no origin even after the location permission was granted.
+        runCatching {
+            val store = Store(application)
+            val saved = store.lastOrigin()
+            val origin = saved ?: store.searchHistory()
+                .firstOrNull { it.originLat != 0.0 && it.originLon != 0.0 }
+                ?.let {
+                    Store.LastOrigin(
+                        lat = it.originLat,
+                        lon = it.originLon,
+                        label = it.originLabel.ifBlank { "Última localização" },
+                        savedAt = it.createdAt
+                    ).also { candidate ->
+                        store.saveLastOrigin(candidate.lat, candidate.lon, candidate.label)
+                    }
+                }
+            origin?.let {
+                val fresh = System.currentTimeMillis() - it.savedAt < 10L * 60L * 1000L
+                _state.value = _state.value.copy(
+                    originLat = it.lat,
+                    originLon = it.lon,
+                    originLabel = if (fresh) "Minha localização" else "Última localização",
+                    originCustom = false
+                )
+            }
+        }
         loadJob = viewModelScope.launch {
             runCatching { ensureIndexes(force = false) }
         }
@@ -297,11 +326,22 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             options = emptyList(),
             error = null
         )
-        val s = _state.value
+        var s = _state.value
+        if (!s.hasLocation) {
+            val fixed = currentOrLastKnown()
+            if (fixed != null) {
+                s = s.copy(
+                    originLat = fixed.lat,
+                    originLon = fixed.lon,
+                    originLabel = fixed.label
+                )
+                _state.value = s
+            }
+        }
         if (!s.hasLocation) {
             _state.value = s.copy(
                 loadingOptions = false,
-                error = "Ative sua localização para ver as linhas que passam perto de você."
+                error = "Não consegui obter sua localização. Verifique se o GPS está ligado ou escolha uma origem manualmente."
             )
             return
         }
@@ -356,10 +396,42 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    private data class ResolvedOrigin(
+        val lat: Double,
+        val lon: Double,
+        val label: String
+    )
+
+    private fun currentOrLastKnown(): ResolvedOrigin? {
+        if (LocationUtils.hasPermission(getApplication())) {
+            LocationUtils.lastKnown(getApplication())?.let { location ->
+                Store(getApplication()).saveLastOrigin(
+                    location.latitude,
+                    location.longitude,
+                    "Minha localização"
+                )
+                return ResolvedOrigin(
+                    location.latitude,
+                    location.longitude,
+                    "Minha localização"
+                )
+            }
+        }
+        return Store(getApplication()).lastOrigin()?.let {
+            ResolvedOrigin(it.lat, it.lon, it.label)
+        }
+    }
+
     fun setOrigin(lat: Double, lon: Double) {
         val s = _state.value
         if (s.originCustom) return
-        if (s.originLat == lat && s.originLon == lon) return
+        val moved = if (s.originLat != null && s.originLon != null) {
+            LocationUtils.distanceMeters(s.originLat!!, s.originLon!!, lat, lon)
+        } else {
+            Float.MAX_VALUE
+        }
+        if (moved < 2f) return
+        Store(getApplication()).saveLastOrigin(lat, lon, "Minha localização")
         _state.value = s.copy(
             originLat = lat,
             originLon = lon,
@@ -367,13 +439,15 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             originCustom = false
         )
         val selected = _state.value.selected
-        if (selected != null) {
+        // GPS jitter should not rebuild the whole plan and reset the map.
+        if (selected != null && moved >= 60f) {
             loadOptions(selected, lat, lon)
         }
     }
 
     fun useCurrentLocation(lat: Double, lon: Double) {
         val s = _state.value
+        Store(getApplication()).saveLastOrigin(lat, lon, "Minha localização")
         _state.value = s.copy(
             originLat = lat,
             originLon = lon,
@@ -538,8 +612,11 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private fun loadOptions(destination: DestinationCandidate, lat: Double, lon: Double) {
-        viewModelScope.launch {
-            _state.value = _state.value.copy(loadingOptions = true, error = null, options = emptyList())
+        optionsJob?.cancel()
+        optionsJob = viewModelScope.launch {
+            // Keep the previous options on screen while recalculating so the
+            // map does not disappear and the selected route does not reset.
+            _state.value = _state.value.copy(loadingOptions = true, error = null)
             try {
                 val store = Store(getApplication())
                 val buffer = store.bufferMin
@@ -681,6 +758,8 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                         null
                     }
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     loadingOptions = false,

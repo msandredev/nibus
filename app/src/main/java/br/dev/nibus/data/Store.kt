@@ -107,6 +107,39 @@ class Store(context: Context) {
         get() = prefs.getBoolean(KEY_PERMISSIONS_ASKED, false)
         set(value) = prefs.edit().putBoolean(KEY_PERMISSIONS_ASKED, value).apply()
 
+    data class LastOrigin(
+        val lat: Double,
+        val lon: Double,
+        val label: String,
+        val savedAt: Long
+    )
+
+    fun saveLastOrigin(lat: Double, lon: Double, label: String) {
+        prefs.edit()
+            .putLong(KEY_LAST_ORIGIN_LAT, java.lang.Double.doubleToRawLongBits(lat))
+            .putLong(KEY_LAST_ORIGIN_LON, java.lang.Double.doubleToRawLongBits(lon))
+            .putString(KEY_LAST_ORIGIN_LABEL, label)
+            .putLong(KEY_LAST_ORIGIN_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun lastOrigin(): LastOrigin? {
+        if (!prefs.contains(KEY_LAST_ORIGIN_LAT) || !prefs.contains(KEY_LAST_ORIGIN_LON)) {
+            return null
+        }
+        val lat = java.lang.Double.longBitsToDouble(prefs.getLong(KEY_LAST_ORIGIN_LAT, 0L))
+        val lon = java.lang.Double.longBitsToDouble(prefs.getLong(KEY_LAST_ORIGIN_LON, 0L))
+        if (lat.isNaN() || lon.isNaN() || lat == 0.0 || lon == 0.0) return null
+        return LastOrigin(
+            lat = lat,
+            lon = lon,
+            label = prefs.getString(KEY_LAST_ORIGIN_LABEL, null)
+                ?.takeIf { it.isNotBlank() }
+                ?: "Última localização",
+            savedAt = prefs.getLong(KEY_LAST_ORIGIN_AT, 0L)
+        )
+    }
+
     fun searchHistory(): List<SearchHistoryItem> {
         val raw = prefs.getString(KEY_SEARCH_HISTORY, null) ?: return emptyList()
         return try {
@@ -183,5 +216,9 @@ class Store(context: Context) {
         const val KEY_URBS_CODE = "urbs_code"
         const val KEY_PERMISSIONS_ASKED = "permissions_asked"
         const val KEY_SEARCH_HISTORY = "search_history"
+        const val KEY_LAST_ORIGIN_LAT = "last_origin_lat"
+        const val KEY_LAST_ORIGIN_LON = "last_origin_lon"
+        const val KEY_LAST_ORIGIN_LABEL = "last_origin_label"
+        const val KEY_LAST_ORIGIN_AT = "last_origin_at"
     }
 }
